@@ -1,9 +1,10 @@
 import { describe, it, beforeAll, afterAll } from 'vitest';
+import { generateLink } from '#client/army.ts';
 import { parseLink } from '#client/importArmy.ts';
 import { Server } from '#server/api/Server.ts';
 import { db } from '#server/db.ts';
 import type { StaticGameData } from '#shared/gameData.ts';
-import { parseShareCode } from '#shared/shareCode.ts';
+import { parseShareCode, resolveShareCode, canonicaliseShareCode, analyseShareCode, signature, supportTroops } from '#shared/shareCode.ts';
 import { assert } from '../testutil';
 
 let gameData: StaticGameData;
@@ -21,6 +22,16 @@ beforeAll(async function () {
 afterAll(async function () {
 	await server.dispose();
 });
+
+function resolveOrFail(code: string, townHall = 18) {
+	const parsedCode = parseShareCode(code);
+	const { army, unknown } = resolveShareCode(parsedCode, gameData, townHall);
+	if (!army) {
+		throw new Error(`Code "${code}" did not resolve`);
+	}
+	assert.deepEqual(unknown, []);
+	return army;
+}
 
 describe('Share code parsing', function () {
 	it('should parse every segment', function () {
@@ -47,6 +58,199 @@ describe('Share code parsing', function () {
 	it('should parse an empty share code', function () {
 		const parsed = parseShareCode('');
 		assert.deepEqual(parsed, { heroes: [], units: [], spells: [], ccUnits: [], ccSpells: [] });
+	});
+});
+
+describe('Share code canonicalisation', function () {
+	it('should ignore segment, hero, unit and equipment order', function () {
+		const codeA = parseShareCode('h1e16_48-0p9e32_14u5x7-3x12s1x120-2x109');
+		const codeB = parseShareCode('s2x109-1x120u3x12-5x7h0p9e14_32-1e48_16');
+		const canonicalisedCodeA = canonicaliseShareCode(codeA);
+		const canonicalisedCodeB = canonicaliseShareCode(codeB);
+		assert.equal(canonicalisedCodeA, canonicalisedCodeB);
+		assert.equal(canonicalisedCodeA, 'h0p9e14_32-1e16_48u5x7-3x12s2x109-1x120');
+	});
+
+	it('should merge the same unit across entries', function () {
+		const code = parseShareCode('u1x7-2x12-4x7');
+		const canonical = canonicaliseShareCode(code);
+		assert.equal(canonical, 'u5x7-2x12');
+	});
+
+	it('should keep hero modes and clan castle segments', function () {
+		const code = parseShareCode('d1x53i1x5h2m1p16');
+		const canonical = canonicaliseShareCode(code);
+		assert.equal(canonical, 'h2m1p16i1x5d1x53');
+	});
+
+	it('should be stable when canonicalised again', function () {
+		const code = parseShareCode(FULL_ARMY_CODE);
+		const canonical = canonicaliseShareCode(code);
+		const canonicalParsed = parseShareCode(canonical);
+		assert.equal(canonicaliseShareCode(canonicalParsed), canonical);
+	});
+});
+
+describe('Share code resolving', function () {
+	it('should resolve units, heroes, pets and equipment', function () {
+		const army = resolveOrFail(FULL_ARMY_CODE);
+
+		const unitsWithAmounts = army.units.map((u) => [u.info.name, u.amount]);
+		const ccUnitsWithAmounts = army.ccUnits.map((u) => [u.info.name, u.amount]);
+		const heroes = army.heroes.map((h) => [h.info.name, h.mode, h.pet?.name ?? null, h.equipment.map((eq) => eq.name)]);
+
+		assert.deepEqual(unitsWithAmounts, [
+			['Valkyrie', 3],
+			['Troop Launcher', 1],
+			['Ice Block', 2],
+			['Totem', 1],
+		]);
+		assert.deepEqual(ccUnitsWithAmounts, [
+			['Balloon', 1],
+			['Recall', 1],
+		]);
+		assert.deepEqual(heroes, [
+			['Barbarian King', null, 'Frosty', ['Spiky Ball', 'Snake Bracelet']],
+			['Grand Warden', 1, 'Sneezy', ['Eternal Tome']],
+			['Dragon Duke', null, null, []],
+		]);
+	});
+
+	it('should report unknown IDs rather than throw', function () {
+		const code = parseShareCode('h0p999e14_998-99u3x12-1x997s1x996');
+		const resolved = resolveShareCode(code, gameData, 18);
+		assert.equal(resolved.army, null);
+		assert.sameDeepMembers(resolved.unknown, [
+			{ type: 'pet', clashId: 999 },
+			{ type: 'equipment', clashId: 998 },
+			{ type: 'hero', clashId: 99 },
+			{ type: 'troop', clashId: 997 },
+			{ type: 'spell', clashId: 996 },
+		]);
+	});
+});
+
+describe('Signature', function () {
+	/**
+	 * Army comp:
+	 * - Army camp:
+	 *   - 5 Healer (70 housing)
+	 *   - 3 Valkyrie (24 housing)
+	 *   - 5 Super Bowler (150 housing)
+	 *   - 4 Rage (8 housing)
+	 *   - 1 Totem (1 housing)
+	 */
+	const ARMY = 'h0-1-2-7u5x7-5x80-3x12s4x2-1x120';
+
+	/** A made up town hall, to test the threshold with round numbers */
+	const TH_100 = { level: 18, troopCapacity: 100 };
+
+	function signatureOf(code: string, townHall: number | { level: number; troopCapacity: number } = 18) {
+		const thData = typeof townHall === 'number' ? gameData.index.townHalls.byLevel(townHall)! : townHall;
+		const resolved = resolveOrFail(code, thData.level);
+		return signature(resolved, thData);
+	}
+
+	it('should compute the signature', function () {
+		const armySignature = signatureOf(ARMY);
+		assert.equal(armySignature, 'v1:th18:c80');
+	});
+
+	it('should include the town hall given', function () {
+		const armySignature = signatureOf(ARMY, 17);
+		assert.equal(armySignature, 'v1:th17:c80');
+	});
+
+	it('should give the same signature when only the clan castle, siege, pets, equipment, hero modes or spells differ', function () {
+		// -1 Rage, -1 Totem, +3 Invisibility, + Troop launcher, +2 Balloon (CC), +1 Recall (CC), +1 BK (Spiky Ball, Snake Bracelet + Frosty).
+		const ARMY_VARIANT = 'h0p9e14_32-1-2m1-7i2x5d1x53u5x7-5x80-3x12-1x135s3x35-3x2';
+
+		const armySignature = signatureOf(ARMY);
+		const variantSignature = signatureOf(ARMY_VARIANT);
+		assert.equal(variantSignature, armySignature);
+	});
+
+	it('should give the same signature when heroes differ', function () {
+		const swappedHero = signatureOf('h0-1-2-4u5x7-5x80-3x12s4x2-1x120'); // Swapped Dragon Duke for Royal Champion
+		const missingHero = signatureOf('h0-1-2u5x7-5x80-3x12s4x2-1x120'); // No Dragon Duke (e.g. a quick win)
+		assert.equal(swappedHero, signatureOf(ARMY));
+		assert.equal(missingHero, signatureOf(ARMY));
+	});
+
+	it('should give the same signature when support troops differ', function () {
+		const moreValkyries = signatureOf('h0-1-2-7u5x7-5x80-7x12s4x2-1x120'); // 7 Valkyries (56 housing, now support)
+		const withIceGolems = signatureOf('h0-1-2-7u5x7-5x80-3x58s4x2-1x120'); // 3 Ice Golems instead of Valkyries
+		assert.equal(moreValkyries, signatureOf(ARMY));
+		assert.equal(withIceGolems, signatureOf(ARMY));
+	});
+
+	it('should give a different signature when core troops differ', function () {
+		const armySignature = signatureOf('h0-1-2-7u5x7-5x80-12x12s4x2-1x120'); // 12 Valkyries (96 housing), now become core
+		assert.equal(armySignature, 'v1:th18:c12,80');
+	});
+
+	it('should use support troops as the core when no troop is core', function () {
+		// Barbarian 20, Archer 20, Giant 20, Wall Breaker 8 (filler, under 10%), rest unused (of 100)
+		assert.equal(signatureOf('u20x0-20x1-4x3-4x4', TH_100), 'v1:th18:c0,1,3');
+	});
+
+	it('should give a hero-only army no core troops', function () {
+		const heroOnly = 'h0p9e14_32-1';
+		const heroOnlySignature = signatureOf(heroOnly);
+		assert.equal(heroOnlySignature, 'v1:th18:c');
+	});
+
+	it('should include troops exactly on the 25% threshold', function () {
+		const onThreshold = signatureOf('u25x0-1x9-5x3', TH_100); // Barbarian 25, Pekka 25, Giant 25 (75 total)
+		const underThreshold = signatureOf('u24x0-1x9-5x3', TH_100); // Barbarian 24, Pekka 25, Giant 25 (74 total)
+		assert.equal(onThreshold, 'v1:th18:c0,3,9');
+		assert.equal(underThreshold, 'v1:th18:c3,9');
+	});
+
+	it("should measure core troops against the town hall's capacity, so troops left undeployed can't make another core", function () {
+		// Barbarian 24, Pekka 50 (74 deployed, so Barbarians are 32% of what was deployed, but 24% of the capacity)
+		assert.equal(signatureOf('u24x0-2x9', TH_100), 'v1:th18:c9');
+		// Over the capacity (e.g. a game update lowering it), it's of the troops instead
+		assert.equal(signatureOf('u100x0-8x9', TH_100), 'v1:th18:c0,9');
+	});
+
+	it('should exclude the clan castle and sieges', function () {
+		const armySignature = signatureOf('h0i3x13-1x135u10x9-1x135');
+		assert.equal(armySignature, 'v1:th18:c9');
+	});
+
+	it('should merge the same troop across entries before applying the threshold', function () {
+		const armySignature = signatureOf('u13x0-2x9-12x0', TH_100); // Pekka 50, then 25 Barbarians split across two entries (25 of 100)
+		assert.equal(armySignature, 'v1:th18:c0,9');
+	});
+
+	it('should give support troops, leaving out core and filler troops', function () {
+		const thData = gameData.index.townHalls.byLevel(18)!;
+		assert.deepEqual(supportTroops(resolveOrFail(ARMY), thData), [7]); // Healers (70), not Super Bowlers (150) or Valkyries (24)
+		assert.deepEqual(supportTroops(resolveOrFail('u20x0-20x1-4x3-4x4'), { troopCapacity: 100 }), []); // Support troops as the core
+	});
+
+	it('should analyse a share code in one go, with null signatures for unknown IDs', function () {
+		const analysed = analyseShareCode(ARMY, 18, gameData);
+		const analysedUnknown = analyseShareCode('u3x12-1x997', 18, gameData);
+		assert.deepEqual(analysed, {
+			signature: 'v1:th18:c80',
+			// Healers (70), Super Bowlers (150) and Valkyries (24), not heroes, spells or the siege
+			troopHousing: 244,
+			unknown: [],
+		});
+		assert.deepEqual(analysedUnknown, {
+			signature: null,
+			troopHousing: null,
+			unknown: [{ type: 'troop', clashId: 997 }],
+		});
+	});
+
+	it("should measure troop housing at the town hall's unit levels", function () {
+		// Below TH19 squads are only level 1, where the P.E.K.K.A Titan Squad takes 46 housing, but 44 at level 3
+		const squad = gameData.index.troops.byName('P.E.K.K.A Titan Squad')!;
+		assert.strictEqual(analyseShareCode(`u2x${squad.clashId}`, 18, gameData).troopHousing, 92);
+		assert.strictEqual(analyseShareCode(`u2x${squad.clashId}`, 19, gameData).troopHousing, 88);
 	});
 });
 
@@ -79,6 +283,24 @@ describe('Import from link', function () {
 			['Sneezy', 'Grand Warden'],
 		]);
 		assert.deepEqual(equipment, ['Spiky Ball', 'Snake Bracelet', 'Eternal Tome']);
+	});
+
+	it('should round trip through generateLink', function () {
+		const link = buildLink(FULL_ARMY_CODE);
+		const model = parseLink(link, gameData);
+		const generated = generateLink(model);
+		const exported = new URL(generated).searchParams.get('army')!;
+
+		// TODO: bare heroes and hero modes aren't currently supported in an army model
+		const original = parseShareCode(FULL_ARMY_CODE);
+		original.heroes = original.heroes.filter((h) => h.petClashId !== null || h.equipmentClashIds.length).map((h) => ({ ...h, mode: null }));
+
+		const roundTripped = parseShareCode(exported);
+
+		const canonicalisedCodeRoundTripped = canonicaliseShareCode(roundTripped);
+		const canonicalisedCodeOriginal = canonicaliseShareCode(original);
+
+		assert.equal(canonicalisedCodeRoundTripped, canonicalisedCodeOriginal);
 	});
 
 	it('should reject unknown IDs', function () {

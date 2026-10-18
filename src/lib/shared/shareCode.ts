@@ -1,3 +1,7 @@
+import { UnitModel } from '#models/Unit.svelte.ts';
+import type { Equipment, Hero, Pet, StaticGameData, TownHall, Unit } from '#shared/gameData.ts';
+import type { UnitHome } from '#types';
+
 /*
  * Army share codes are the `army=` param of in-game army links.
  *
@@ -15,6 +19,30 @@
 
 const ARMY_LINK_SEPARATOR = /h(?<heroes>[^idus]+)|i(?<castle_units>[\d+x-]+)|d(?<castle_spells>[\d+x-]+)|u(?<units>[\d+x-]+)|s(?<spells>[\d+x-]+)/gm;
 const ARMY_LINK_HERO_PATTERN = /(?<hero_id>\d+)(?:m(?<mode>\d+))?(?:p(?<pet_id>\d+))?(?:e(?<eq1>\d+)(?:_(?<eq2>\d+))?)?/gm;
+
+/**
+ * Bump when the {@link signature} rules change (e.g. {@link CORE_TROOP_PERCENT}), so every army can be regrouped.
+ */
+export const SIGNATURE_VERSION = 1;
+
+/**
+ * Army camp troops taking at least this percentage of the town hall's troop capacity are "core" troops (part of the signature).
+ *
+ * Changing this changes signatures, so requires bumping {@link SIGNATURE_VERSION}.
+ *
+ * NOTE: housing space comes from the game data, so a game update changing a troop's housing space can change signatures
+ * too (moving armies with that troop near the threshold to a new signature) - treat that like a rules change.
+ */
+const CORE_TROOP_PERCENT = 25;
+
+/**
+ * Army camp troops taking at least this percentage of the town hall's troop capacity, but under {@link CORE_TROOP_PERCENT},
+ * are "support" troops (e.g. Healers or Ice Golems), which players vary within the same army (see {@link supportTroops}).
+ *
+ * Also the core troops of an army without any troop taking {@link CORE_TROOP_PERCENT} (e.g. a mix of many troops),
+ * so changing this changes signatures too.
+ */
+const SUPPORT_TROOP_PERCENT = 10;
 
 export type ShareCodeUnit = { clashId: number; amount: number };
 export type ShareCodeHero = {
@@ -39,6 +67,44 @@ export type ShareCode = {
 	ccUnits: ShareCodeUnit[];
 	/** Clan castle spells */
 	ccSpells: ShareCodeUnit[];
+};
+
+export type ResolvedUnit = {
+	info: Unit;
+	amount: number;
+	/**
+	 * Housing space of one, at the army's town hall (some units, e.g. squads, take less as they level up).
+	 */
+	housingSpace: number;
+};
+export type ResolvedHero = {
+	info: Hero;
+	mode: number | null;
+	pet: Pet | null;
+	equipment: Equipment[];
+};
+/**
+ * A parsed share code resolved against game data.
+ */
+export type ResolvedShareCode = {
+	heroes: ResolvedHero[];
+	units: ResolvedUnit[];
+	ccUnits: ResolvedUnit[];
+};
+
+/**
+ * An ID the game data doesn't know about, e.g. a new troop after a game update.
+ */
+export type UnknownId = { type: 'hero' | 'troop' | 'spell' | 'pet' | 'equipment'; clashId: number };
+
+export type ResolveResult = { army: ResolvedShareCode; unknown: [] } | { army: null; unknown: UnknownId[] };
+
+/**
+ * What the signature is computed from.
+ */
+export type ArmyComposition = {
+	/** NOTE: should be army-camp units */
+	units: ResolvedUnit[];
 };
 
 /**
@@ -85,4 +151,237 @@ export function parseShareCode(code: string): ShareCode {
 	}
 
 	return parsed;
+}
+
+/**
+ * Deterministically builds an order-independent share code string.
+ */
+export function canonicaliseShareCode(code: ShareCode): string {
+	function units(list: ShareCodeUnit[]) {
+		const merged = mergeAmounts(
+			list,
+			(u) => u.clashId,
+			(u) => u.amount
+		);
+		return merged
+			.toSorted((a, b) => a.key - b.key)
+			.map(({ key, amount }) => `${amount}x${key}`)
+			.join('-');
+	}
+
+	const heroes = code.heroes
+		.toSorted((a, b) => a.clashId - b.clashId)
+		.map((hero) => {
+			let str = String(hero.clashId);
+			if (hero.mode !== null) {
+				str += `m${hero.mode}`;
+			}
+			if (hero.petClashId !== null) {
+				str += `p${hero.petClashId}`;
+			}
+			if (hero.equipmentClashIds.length) {
+				str += `e${hero.equipmentClashIds.toSorted((a, b) => a - b).join('_')}`;
+			}
+			return str;
+		})
+		.join('-');
+
+	const segments: [string, string][] = [
+		['h', heroes],
+		['i', units(code.ccUnits)],
+		['d', units(code.ccSpells)],
+		['u', units(code.units)],
+		['s', units(code.spells)],
+	];
+	return segments
+		.filter(([_type, body]) => body)
+		.map(([type, body]) => `${type}${body}`)
+		.join('');
+}
+
+/**
+ * Resolves a parsed share code against game data.
+ *
+ * Unknown IDs are reported rather than thrown, so callers can decide what to do.
+ * If there are any, `army` is null.
+ *
+ * @param townHall the army's town hall, for its units' housing space (see {@link ResolvedUnit}).
+ * Null when it isn't known (e.g. importing a link), giving their base housing space.
+ */
+export function resolveShareCode(code: ShareCode, gameData: StaticGameData, townHall: number | null): ResolveResult {
+	const { index } = gameData;
+	const unknown: UnknownId[] = [];
+	const knownTownHall = townHall !== null && index.townHalls.byLevel(townHall) ? townHall : null;
+
+	function troop(u: ShareCodeUnit) {
+		const unit = index.troops.byClashId(u.clashId) ?? index.sieges.byClashId(u.clashId);
+		if (!unit) {
+			unknown.push({ type: 'troop', clashId: u.clashId });
+		}
+		return unit;
+	}
+
+	function spell(u: ShareCodeUnit) {
+		const spell = index.spells.byClashId(u.clashId);
+		if (!spell) {
+			unknown.push({ type: 'spell', clashId: u.clashId });
+		}
+		return spell;
+	}
+
+	function units(list: ShareCodeUnit[], home: UnitHome, find: (u: ShareCodeUnit) => Unit | undefined) {
+		return list.flatMap((u) => {
+			const info = find(u);
+			if (!info) {
+				return [];
+			}
+			const housingSpace = knownTownHall === null ? info.housingSpace : UnitModel.getHousingSpace(info, home, knownTownHall, gameData);
+			return [{ info, amount: u.amount, housingSpace }];
+		});
+	}
+
+	const heroes = code.heroes.flatMap((hero) => {
+		const info = index.heroes.byClashId(hero.clashId);
+		if (!info) {
+			unknown.push({ type: 'hero', clashId: hero.clashId });
+		}
+
+		const pet = hero.petClashId !== null ? index.pets.byClashId(hero.petClashId) : null;
+		if (hero.petClashId !== null && !pet) {
+			unknown.push({ type: 'pet', clashId: hero.petClashId });
+		}
+
+		const equipment = hero.equipmentClashIds.flatMap((id) => {
+			const eq = index.equipment.byClashId(id);
+			if (!eq) {
+				unknown.push({ type: 'equipment', clashId: id });
+			}
+			return eq ?? [];
+		});
+
+		return info ? [{ info, mode: hero.mode, pet: pet ?? null, equipment }] : [];
+	});
+
+	const army: ResolvedShareCode = {
+		heroes,
+		units: [...units(code.units, 'armyCamp', troop), ...units(code.spells, 'armyCamp', spell)],
+		ccUnits: [...units(code.ccUnits, 'clanCastle', troop), ...units(code.ccSpells, 'clanCastle', spell)],
+	};
+
+	if (unknown.length) {
+		return { army: null, unknown };
+	}
+	return { army, unknown: [] };
+}
+
+/**
+ * Generates a stable army signature string from its core troops and town hall.
+ *
+ * A signature effectively answers "which army is this?" - useful for grouping many armies down to a single identity.
+ *
+ * Core troops are army camp troops (clan castle or sieges don't apply) taking at least {@link CORE_TROOP_PERCENT}%
+ * of the town hall's troop capacity, so support and filler troops don't count. Without any, they're those taking
+ * at least {@link SUPPORT_TROOP_PERCENT}% instead (e.g. an army mixing many troops).
+ *
+ * Support troops are left out, as they split one army into many (e.g. at 10%, three Ice Golems or an extra Healer makes another army).
+ * They're a choice within the army instead (see {@link supportTroops}).
+ *
+ * It's of the capacity rather than of the troops in the army, as battle share codes only list what was deployed.
+ * A quick win leaves troops out, and against what was deployed, that would make the rest look bigger, so
+ * a troop could become core only because the attack went well (splitting armies by their outcome).
+ *
+ * Leaving troops out can still drop a core troop, moving the battle to another army, but at 25% that takes leaving out most of it.
+ *
+ * Everything else (heroes, spells, siege, clan castle, pets, equipment) is left out, as players
+ * change those between attacks while still playing what is "recognisably" the same army.
+ *
+ * Heroes in particular, as which ones an army has also depends on which are being upgraded (most so at lower town halls),
+ * and like other parts only deployed ones are listed, so a quick win can leave a hero out too.
+ *
+ * Armies with the same signature are treated as the same army.
+ *
+ * @example "v1:th18:c80" (Super Bowlers)
+ */
+export function signature(army: ArmyComposition, townHall: Pick<TownHall, 'level' | 'troopCapacity'>): string {
+	return `v${SIGNATURE_VERSION}:th${townHall.level}:c${coreTroops(army, townHall).join(',')}`;
+}
+
+/**
+ * Clash IDs of an army's core troops, sorted (see {@link signature}).
+ */
+export function coreTroops(army: ArmyComposition, townHall: Pick<TownHall, 'troopCapacity'>): number[] {
+	const core = majorUnits(army.units, 'Troop', CORE_TROOP_PERCENT, townHall.troopCapacity);
+	return core.length ? core : majorUnits(army.units, 'Troop', SUPPORT_TROOP_PERCENT, townHall.troopCapacity);
+}
+
+/**
+ * Clash IDs of an army's support troops, sorted - army camp troops taking at least {@link SUPPORT_TROOP_PERCENT}%
+ * of the town hall's troop capacity, that aren't core troops (see {@link signature}).
+ *
+ * @example [7, 58] (Healers and Ice Golems in a Super Bowler army)
+ */
+export function supportTroops(army: ArmyComposition, townHall: Pick<TownHall, 'troopCapacity'>): number[] {
+	const core = new Set(coreTroops(army, townHall));
+	return majorUnits(army.units, 'Troop', SUPPORT_TROOP_PERCENT, townHall.troopCapacity).filter((clashId) => !core.has(clashId));
+}
+
+/**
+ * Computes what's stored about a battle's share code - its signature, and the housing space of its army camp troops (see {@link troopHousing}).
+ *
+ * NOTE: both are null when the share code has unknown IDs, as either could
+ * mean the army isn't fully understood (e.g. after a game update), so they can't be relied upon.
+ */
+export function analyseShareCode(code: string, townHall: number, gameData: StaticGameData) {
+	const parsedCode = parseShareCode(code);
+	const { army, unknown } = resolveShareCode(parsedCode, gameData, townHall);
+	const thData = gameData.index.townHalls.byLevel(townHall);
+	if (!army || !thData) {
+		return { signature: null, troopHousing: null, unknown };
+	}
+	return { signature: signature(army, thData), troopHousing: troopHousing(army.units), unknown };
+}
+
+/**
+ * Housing space taken by army camp troops (not sieges or spells), e.g. to compare against a town hall's troop capacity.
+ */
+export function troopHousing(units: ResolvedUnit[]) {
+	return units.reduce((sum, u) => (u.info.type === 'Troop' ? sum + u.housingSpace * u.amount : sum), 0);
+}
+
+/**
+ * Returns a list of sorted clash IDs (for units of the given type) taking at least
+ * `percent` of that type's total housing space, or of `capacity` when that's more.
+ */
+function majorUnits(units: ResolvedUnit[], type: Unit['type'], percent: number, capacity = 0) {
+	const housing = mergeAmounts(
+		units.filter((u) => u.info.type === type),
+		(u) => u.info.clashId,
+		(u) => u.housingSpace * u.amount
+	);
+	const used = housing.reduce((sum, h) => {
+		return sum + h.amount;
+	}, 0);
+	const total = Math.max(used, capacity);
+	return housing
+		.filter((h) => {
+			if (h.amount <= 0) {
+				return false;
+			}
+			return h.amount * 100 >= total * percent;
+		})
+		.map((h) => h.key)
+		.toSorted((a, b) => a - b);
+}
+
+/**
+ * Sums `getAmount` per `getKey`, keeping first-seen order.
+ */
+function mergeAmounts<T>(items: T[], getKey: (item: T) => number, getAmount: (item: T) => number) {
+	const totals = new Map<number, number>();
+	for (const item of items) {
+		const key = getKey(item);
+		const amount = (totals.get(key) ?? 0) + getAmount(item);
+		totals.set(key, amount);
+	}
+	return Array.from(totals).map(([key, amount]) => ({ key, amount }));
 }
