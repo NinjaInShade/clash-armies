@@ -14,11 +14,13 @@
  */
 
 const ARMY_LINK_SEPARATOR = /h(?<heroes>[^idus]+)|i(?<castle_units>[\d+x-]+)|d(?<castle_spells>[\d+x-]+)|u(?<units>[\d+x-]+)|s(?<spells>[\d+x-]+)/gm;
-const ARMY_LINK_HERO_PATTERN = /(?<hero_id>\d+)(?:m\d+)?(?:p(?<pet_id>\d+))?(?:e(?<eq1>\d+)(?:_(?<eq2>\d+))?)?/gm;
+const ARMY_LINK_HERO_PATTERN = /(?<hero_id>\d+)(?:m(?<mode>\d+))?(?:p(?<pet_id>\d+))?(?:e(?<eq1>\d+)(?:_(?<eq2>\d+))?)?/gm;
 
 export type ShareCodeUnit = { clashId: number; amount: number };
 export type ShareCodeHero = {
 	clashId: number;
+	/** The hero's alternate mode (e.g. ground/air) */
+	mode: number | null;
 	petClashId: number | null;
 	equipmentClashIds: number[];
 };
@@ -63,6 +65,7 @@ export function parseShareCode(code: string): ShareCode {
 				if (groups) {
 					parsed.heroes.push({
 						clashId: +groups.hero_id,
+						mode: groups.mode ? +groups.mode : null,
 						petClashId: groups.pet_id ? +groups.pet_id : null,
 						equipmentClashIds: [groups.eq1, groups.eq2].filter(Boolean).map((eq) => +eq),
 					});

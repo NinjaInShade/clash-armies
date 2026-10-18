@@ -27,10 +27,9 @@ describe('Share code parsing', function () {
 		const parsed = parseShareCode(FULL_ARMY_CODE);
 		assert.deepEqual(parsed, {
 			heroes: [
-				// TODO: support parsing mode
-				{ clashId: 0, petClashId: 9, equipmentClashIds: [14, 32] },
-				{ clashId: 2, petClashId: 16, equipmentClashIds: [4] },
-				{ clashId: 7, petClashId: null, equipmentClashIds: [] },
+				{ clashId: 0, mode: null, petClashId: 9, equipmentClashIds: [14, 32] },
+				{ clashId: 2, mode: 1, petClashId: 16, equipmentClashIds: [4] },
+				{ clashId: 7, mode: null, petClashId: null, equipmentClashIds: [] },
 			],
 			units: [
 				{ clashId: 12, amount: 3 },
