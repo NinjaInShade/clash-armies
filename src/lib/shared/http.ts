@@ -3,6 +3,10 @@ export type FetchOptions = {
 	headers?: Record<string, string>;
 };
 
+export type HTTPGetOptions = {
+	headers?: Record<string, string>;
+};
+
 export type APIErrors = Record<string, string[] | undefined> | string;
 
 export class HTTPError extends Error {
@@ -19,7 +23,10 @@ export class HTTPError extends Error {
 }
 
 export class HTTPApi {
-	constructor() {}
+	public get<T = unknown>(url: string, options: HTTPGetOptions = {}) {
+		const { headers } = options;
+		return this.fetch<T>(url, 'GET', { headers });
+	}
 
 	public post<T = unknown>(url: string, data: unknown) {
 		return this.fetch<T>(url, 'POST', { data });
