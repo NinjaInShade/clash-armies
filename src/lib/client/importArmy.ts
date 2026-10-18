@@ -1,11 +1,7 @@
 import { ArmyModel } from '#models/Army.svelte.ts';
-import { EquipmentModel } from '#models/Equipment.svelte.ts';
-import { PetModel } from '#models/Pet.svelte.ts';
-import { UnitModel } from '#models/Unit.svelte.ts';
 import type { StaticGameData } from '#shared/gameData.ts';
-import { parseShareCode, type ShareCodeUnit } from '#shared/shareCode.ts';
+import { parseShareCode, resolveShareCode } from '#shared/shareCode.ts';
 import { validateArmy } from '#shared/validation.ts';
-import type { UnitHome } from '#types';
 
 /*
  * Kept separate from `#client/army.ts` on purpose:
@@ -27,42 +23,34 @@ export function parseLink(fullLink: string, gameData: StaticGameData) {
 		throw new Error(`Import link "${fullLink}" is invalid`);
 	}
 
-	const model = new ArmyModel(gameData);
 	const parsed = parseShareCode(link);
-
-	function addUnit(data: ShareCodeUnit, type: 'Troop' | 'Spell', housedIn: UnitHome) {
-		if (type === 'Troop') {
-			const unit = UnitModel.requireTroopByClashID(data.clashId, gameData);
-			const modelUnit = model.addUnit(unit, housedIn);
-			modelUnit.amount = data.amount;
-		} else if (type === 'Spell') {
-			const unit = UnitModel.requireSpellByClashID(data.clashId, gameData);
-			const modelUnit = model.addUnit(unit, housedIn);
-			modelUnit.amount = data.amount;
-		}
+	// The town hall isn't known until the army is made, and only units (not their housing space) are imported
+	const { army, unknown } = resolveShareCode(parsed, gameData, null);
+	if (!army) {
+		const ids = unknown.map(({ type, clashId }) => `${type} "${clashId}"`).join(', ');
+		throw new Error(`Import link has unknown IDs: ${ids}`);
 	}
 
-	for (const hero of parsed.heroes) {
-		const heroName = gameData.index.heroes.byClashId(hero.clashId)?.name;
-		if (!heroName) {
-			throw new Error('Invalid hero ID');
+	const model = new ArmyModel(gameData);
+
+	for (const hero of army.heroes) {
+		const heroName = hero.info.name;
+		if (hero.pet) {
+			model.addPet(hero.pet, heroName);
 		}
-		if (hero.petClashId !== null) {
-			const pet = PetModel.requireByClashID(hero.petClashId, gameData);
-			model.addPet(pet, heroName);
-		}
-		for (const eqClashId of hero.equipmentClashIds) {
-			const eq = EquipmentModel.requireByClashID(eqClashId, gameData);
+		for (const eq of hero.equipment) {
 			if (eq.hero !== heroName) {
 				throw new Error(`Hero mismatch "${eq.hero}" and "${heroName}"`);
 			}
 			model.addEquipment(eq);
 		}
 	}
-	parsed.ccUnits.forEach((unit) => addUnit(unit, 'Troop', 'clanCastle'));
-	parsed.ccSpells.forEach((unit) => addUnit(unit, 'Spell', 'clanCastle'));
-	parsed.units.forEach((unit) => addUnit(unit, 'Troop', 'armyCamp'));
-	parsed.spells.forEach((unit) => addUnit(unit, 'Spell', 'armyCamp'));
+	for (const unit of army.ccUnits) {
+		model.addUnit(unit.info, 'clanCastle', unit.amount);
+	}
+	for (const unit of army.units) {
+		model.addUnit(unit.info, 'armyCamp', unit.amount);
+	}
 
 	// TODO: support multiple CCs in armies
 	const firstSiege = model.units.find((u) => u.info.type === 'Siege');

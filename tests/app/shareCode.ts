@@ -305,14 +305,9 @@ describe('Import from link', function () {
 
 	it('should reject unknown IDs', function () {
 		assert.throws(() => {
-			const link = buildLink('u3x12-1x997');
+			const link = buildLink('h0p999e998-99u3x12-1x997s1x996');
 			parseLink(link, gameData);
-		}, 'Expected troop "997"');
-
-		assert.throws(() => {
-			const link = buildLink('h99p9u3x12');
-			parseLink(link, gameData);
-		}, 'Invalid hero ID');
+		}, 'Import link has unknown IDs: pet "999", equipment "998", hero "99", troop "997", spell "996"');
 	});
 
 	it('should reject links without an army', function () {
