@@ -13,11 +13,14 @@ export class HTTPError extends Error {
 	public name = 'HTTPError';
 	public status: number;
 	public errors?: APIErrors;
+	/** The parsed response body (if there was one) */
+	public body?: unknown;
 
-	constructor(message: string, status: number, errors?: APIErrors) {
+	constructor(message: string, status: number, errors?: APIErrors, body?: unknown) {
 		super(message);
 		this.status = status;
 		this.errors = errors;
+		this.body = body;
 		console.error(`HTTP Error: ${status} ${message}`, errors);
 	}
 }
@@ -65,7 +68,7 @@ export class HTTPApi {
 				if (typeof body === 'object' && body !== null && 'errors' in body) {
 					errors = body.errors as APIErrors;
 				}
-				throw new HTTPError(message, response.status, errors);
+				throw new HTTPError(message, response.status, errors, body);
 			}
 
 			return body as T;
