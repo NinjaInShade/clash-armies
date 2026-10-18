@@ -3,6 +3,17 @@ export type FetchOptions = {
 	headers?: Record<string, string>;
 };
 
+export type HTTPApiOptions = {
+	/**
+	 * Whether failed requests are logged to the console.
+	 *
+	 * Disabling is useful where failures are expected and handled, to not flood the logs.
+	 *
+	 * @default true
+	 */
+	logErrors?: boolean;
+};
+
 export type HTTPGetOptions = {
 	headers?: Record<string, string>;
 };
@@ -21,11 +32,16 @@ export class HTTPError extends Error {
 		this.status = status;
 		this.errors = errors;
 		this.body = body;
-		console.error(`HTTP Error: ${status} ${message}`, errors);
 	}
 }
 
 export class HTTPApi {
+	private logErrors: boolean;
+
+	constructor(options: HTTPApiOptions = {}) {
+		this.logErrors = options.logErrors ?? true;
+	}
+
 	public get<T = unknown>(url: string, options: HTTPGetOptions = {}) {
 		const { headers } = options;
 		return this.fetch<T>(url, 'GET', { headers });
@@ -73,16 +89,22 @@ export class HTTPApi {
 
 			return body as T;
 		} catch (err: unknown) {
+			let error: HTTPError;
 			if (err instanceof HTTPError) {
-				throw err;
-			}
-			let message: string;
-			if (err instanceof Error) {
-				message = err.message;
+				error = err;
 			} else {
-				message = 'Network error';
+				let message: string;
+				if (err instanceof Error) {
+					message = err.message;
+				} else {
+					message = 'Network error';
+				}
+				error = new HTTPError(message, 0);
 			}
-			throw new HTTPError(message, 0);
+			if (this.logErrors) {
+				console.error(`HTTP Error: ${error.status} ${error.message}`, error.errors);
+			}
+			throw error;
 		}
 	}
 }
