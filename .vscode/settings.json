@@ -1,5 +1,5 @@
 {
-	"cSpell.words": ["analyse", "analysed", "Barch", "canonicalisation", "canonicalise", "canonicalised", "pekka"],
+	"cSpell.words": ["analyse", "analysed", "Barch", "canonicalisation", "canonicalise", "canonicalised", "pekka", "unrecognised"],
 	"editor.formatOnSave": true,
 	"editor.defaultFormatter": "oxc.oxc-vscode",
 	"oxc.enable.oxfmt": true,

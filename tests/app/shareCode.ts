@@ -52,12 +52,41 @@ describe('Share code parsing', function () {
 			],
 			ccUnits: [{ clashId: 5, amount: 1 }],
 			ccSpells: [{ clashId: 53, amount: 1 }],
+			unrecognised: [],
 		});
 	});
 
 	it('should parse an empty share code', function () {
 		const parsed = parseShareCode('');
-		assert.deepEqual(parsed, { heroes: [], units: [], spells: [], ccUnits: [], ccSpells: [] });
+		assert.deepEqual(parsed, { heroes: [], units: [], spells: [], ccUnits: [], ccSpells: [], unrecognised: [] });
+	});
+
+	it('should flag unrecognised parts, still parsing the rest', function () {
+		// A new hero option (imaginary "q1"), then a malformed unit ("3") straight before a new segment (imaginary "z1x2")
+		const parsed = parseShareCode('h0p9q1u3x12-3z1x2s1x0');
+		assert.deepEqual(parsed.unrecognised, ['q1', '-3z1x2']);
+
+		const heroes = parsed.heroes.map((h) => [h.clashId, h.petClashId]);
+		assert.deepEqual(heroes, [[0, 9]]);
+		assert.deepEqual(parsed.spells, [{ clashId: 0, amount: 1 }]);
+	});
+
+	it('should flag a new segment straight after heroes', function () {
+		const parsed = parseShareCode('h0p9z1x2u3x12');
+		assert.deepEqual(parsed.unrecognised, ['z1x2']);
+
+		const heroes = parsed.heroes.map((h) => [h.clashId, h.petClashId]);
+		assert.deepEqual(heroes, [[0, 9]]);
+	});
+
+	it('should flag stray separators', function () {
+		const parsed = parseShareCode('u3x12--1x7-s1x0');
+		assert.deepEqual(parsed.unrecognised, ['--1x7-']);
+	});
+
+	it('should flag unrecognised parts at the start and end', function () {
+		const parsed = parseShareCode('x1u3x12s');
+		assert.deepEqual(parsed.unrecognised, ['x1', 's']);
 	});
 });
 
@@ -230,19 +259,33 @@ describe('Signature', function () {
 		assert.deepEqual(supportTroops(resolveOrFail('u20x0-20x1-4x3-4x4'), { troopCapacity: 100 }), []); // Support troops as the core
 	});
 
-	it('should analyse a share code in one go, with null signatures for unknown IDs', function () {
+	it('should analyse a share code in one go', function () {
 		const analysed = analyseShareCode(ARMY, 18, gameData);
-		const analysedUnknown = analyseShareCode('u3x12-1x997', 18, gameData);
 		assert.deepEqual(analysed, {
 			signature: 'v1:th18:c80',
 			// Healers (70), Super Bowlers (150) and Valkyries (24), not heroes, spells or the siege
 			troopHousing: 244,
 			unknown: [],
+			unrecognised: [],
 		});
+	});
+
+	it('should give null signatures for unknown IDs', function () {
+		const analysedUnknown = analyseShareCode('u3x12-1x997', 18, gameData);
 		assert.deepEqual(analysedUnknown, {
 			signature: null,
 			troopHousing: null,
 			unknown: [{ type: 'troop', clashId: 997 }],
+			unrecognised: [],
+		});
+	});
+
+	it('should give null signatures for unrecognised parts', function () {
+		assert.deepEqual(analyseShareCode(`${ARMY}z1x2`, 18, gameData), {
+			signature: null,
+			troopHousing: null,
+			unknown: [],
+			unrecognised: ['z1x2'],
 		});
 	});
 
@@ -308,6 +351,13 @@ describe('Import from link', function () {
 			const link = buildLink('h0p999e998-99u3x12-1x997s1x996');
 			parseLink(link, gameData);
 		}, 'Import link has unknown IDs: pet "999", equipment "998", hero "99", troop "997", spell "996"');
+	});
+
+	it('should ignore unrecognised parts', function () {
+		const link = buildLink('z1x2u3x12');
+		const model = parseLink(link, gameData);
+		const unitsWithAmounts = model.units.map((u) => [u.info.name, u.amount]);
+		assert.deepEqual(unitsWithAmounts, [['Valkyrie', 3]]);
 	});
 
 	it('should reject links without an army', function () {

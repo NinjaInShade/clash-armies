@@ -17,8 +17,19 @@ import type { UnitHome } from '#types';
  * Units are `{amount}x{id}`, separated by `-`, with every ID being a clash ID.
  */
 
-const ARMY_LINK_SEPARATOR = /h(?<heroes>[^idus]+)|i(?<castle_units>[\d+x-]+)|d(?<castle_spells>[\d+x-]+)|u(?<units>[\d+x-]+)|s(?<spells>[\d+x-]+)/gm;
-const ARMY_LINK_HERO_PATTERN = /(?<hero_id>\d+)(?:m(?<mode>\d+))?(?:p(?<pet_id>\d+))?(?:e(?<eq1>\d+)(?:_(?<eq2>\d+))?)?/gm;
+const HERO = String.raw`\d+(?:m\d+)?(?:p\d+)?(?:e\d+(?:_\d+)?)?`;
+const UNIT = String.raw`\d+x\d+`;
+const HEROES = `${HERO}(?:-${HERO})*`;
+const UNITS = `${UNIT}(?:-${UNIT})*`;
+
+/**
+ * Matches each segment, only as far as its entries are well-formed, so anything else is left unmatched (and flagged).
+ */
+const ARMY_LINK_SEPARATOR = new RegExp(
+	`h(?<heroes>${HEROES})|i(?<castle_units>${UNITS})|d(?<castle_spells>${UNITS})|u(?<units>${UNITS})|s(?<spells>${UNITS})`,
+	'g'
+);
+const ARMY_LINK_HERO_PATTERN = /^(?<hero_id>\d+)(?:m(?<mode>\d+))?(?:p(?<pet_id>\d+))?(?:e(?<eq1>\d+)(?:_(?<eq2>\d+))?)?$/;
 
 /**
  * Bump when the {@link signature} rules change (e.g. {@link CORE_TROOP_PERCENT}), so every army can be regrouped.
@@ -67,6 +78,12 @@ export type ShareCode = {
 	ccUnits: ShareCodeUnit[];
 	/** Clan castle spells */
 	ccSpells: ShareCodeUnit[];
+	/**
+	 * Parts of the share code that couldn't be parsed, e.g. a new segment after a game update.
+	 *
+	 * Parsing carries on regardless (the rest of the army is still parsed), so callers decide what to do with these.
+	 */
+	unrecognised: string[];
 };
 
 export type ResolvedUnit = {
@@ -111,23 +128,28 @@ export type ArmyComposition = {
  * Parses an army share code (not a full link) into its parts.
  */
 export function parseShareCode(code: string): ShareCode {
-	const parsed: ShareCode = { heroes: [], units: [], spells: [], ccUnits: [], ccSpells: [] };
+	const parsed: ShareCode = { heroes: [], units: [], spells: [], ccUnits: [], ccSpells: [], unrecognised: [] };
 
 	function parseUnits(data: string) {
-		return data
-			.split('-')
-			.filter(Boolean)
-			.map((item) => {
-				const [amount, clashId] = item.split('x').map(Number);
-				return { clashId, amount };
-			});
+		return data.split('-').map((item) => {
+			const [amount, clashId] = item.split('x').map(Number);
+			return { clashId, amount };
+		});
 	}
 
+	// Segments are matched wherever they are, so track anything around them that wasn't matched
+	let consumedTo = 0;
+
 	for (const match of code.matchAll(ARMY_LINK_SEPARATOR)) {
+		if (match.index > consumedTo) {
+			const unrecognised = code.slice(consumedTo, match.index);
+			parsed.unrecognised.push(unrecognised);
+		}
+		consumedTo = match.index + match[0].length;
+
 		if (match.groups?.heroes) {
-			for (const hero of match.groups.heroes.split('-').filter(Boolean)) {
-				const m = ARMY_LINK_HERO_PATTERN.exec(hero);
-				const groups = m?.groups;
+			for (const hero of match.groups.heroes.split('-')) {
+				const groups = hero.match(ARMY_LINK_HERO_PATTERN)?.groups;
 				if (groups) {
 					parsed.heroes.push({
 						clashId: +groups.hero_id,
@@ -136,8 +158,6 @@ export function parseShareCode(code: string): ShareCode {
 						equipmentClashIds: [groups.eq1, groups.eq2].filter(Boolean).map((eq) => +eq),
 					});
 				}
-				// Reset lastIndex of regex otherwise you get random `null` results from the `exec`.
-				ARMY_LINK_HERO_PATTERN.lastIndex = 0;
 			}
 		} else if (match.groups?.castle_units) {
 			parsed.ccUnits.push(...parseUnits(match.groups.castle_units));
@@ -148,6 +168,10 @@ export function parseShareCode(code: string): ShareCode {
 		} else if (match.groups?.spells) {
 			parsed.spells.push(...parseUnits(match.groups.spells));
 		}
+	}
+	if (consumedTo < code.length) {
+		const unrecognised = code.slice(consumedTo);
+		parsed.unrecognised.push(unrecognised);
 	}
 
 	return parsed;
@@ -328,17 +352,18 @@ export function supportTroops(army: ArmyComposition, townHall: Pick<TownHall, 't
 /**
  * Computes what's stored about a battle's share code - its signature, and the housing space of its army camp troops (see {@link troopHousing}).
  *
- * NOTE: both are null when the share code has unknown IDs, as either could
- * mean the army isn't fully understood (e.g. after a game update), so they can't be relied upon.
+ * NOTE: `signature`is null when the share code has unknown IDs or unrecognised parts, as either could
+ * mean the army isn't fully understood (e.g. after a game update), so its signature can't be relied upon.
  */
 export function analyseShareCode(code: string, townHall: number, gameData: StaticGameData) {
 	const parsedCode = parseShareCode(code);
+	const { unrecognised } = parsedCode;
 	const { army, unknown } = resolveShareCode(parsedCode, gameData, townHall);
 	const thData = gameData.index.townHalls.byLevel(townHall);
-	if (!army || !thData) {
-		return { signature: null, troopHousing: null, unknown };
+	if (!army || unrecognised.length || !thData) {
+		return { signature: null, troopHousing: null, unknown, unrecognised };
 	}
-	return { signature: signature(army, thData), troopHousing: troopHousing(army.units), unknown };
+	return { signature: signature(army, thData), troopHousing: troopHousing(army.units), unknown, unrecognised };
 }
 
 /**
