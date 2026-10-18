@@ -5,6 +5,7 @@ import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
 import { deleteExpiredSessions } from '#server/auth/session.ts';
+import { ClashAPI, type ClashAPISettings } from '#server/clash/ClashAPI.ts';
 import { waitForDatabase, type Database } from '#server/db.ts';
 import { GameData, type GameDataSettings } from '#server/game-data/GameData.ts';
 import { logger, type Logger } from '#server/logger.ts';
@@ -16,6 +17,7 @@ import { migrate } from '#server/migration/migrator.ts';
  */
 type ServerSettings = {
 	gameData?: GameDataSettings;
+	clash?: ClashAPISettings;
 };
 
 type GetSafeRedirectOptions = {
@@ -38,6 +40,8 @@ export class Server {
 	public sitemap: SitemapAPI;
 	public gameData: GameData;
 
+	public clashAPI: ClashAPI;
+
 	private hourlyTaskJob: CronJob;
 
 	private settings: ServerSettings;
@@ -53,6 +57,8 @@ export class Server {
 		this.sitemap = new SitemapAPI(this);
 
 		this.gameData = new GameData(this, this.settings.gameData);
+
+		this.clashAPI = new ClashAPI(this.settings.clash);
 
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();

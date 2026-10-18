@@ -5,6 +5,10 @@ import z from 'zod';
 // Secrets aren't available when building (e.g. in the docker image build), so they're only required when the app runs.
 // While building they fall back to an empty string, since they're never actually used then.
 const requiredString = building ? z.string().default('') : z.string().min(1);
+const optionalString = z
+	.string()
+	.optional()
+	.transform((v) => v || undefined);
 
 function devOnly<T extends z.ZodType>(schema: T) {
 	return dev ? schema : schema.optional();
@@ -26,6 +30,11 @@ export const variables = defineEnvVars({
 	VISITOR_ID_SECRET: {
 		schema: requiredString,
 		description: 'Secret used to sign visitor id cookies',
+	},
+	// Optional
+	COC_API_TOKEN: {
+		schema: optionalString,
+		description: 'Clash of Clans API token (created at https://developer.clashofclans.com) - see `ClashAPI` for use cases',
 	},
 	// Dev only
 	DB_PORT: {

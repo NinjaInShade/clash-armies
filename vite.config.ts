@@ -52,6 +52,12 @@ export default defineConfig((env) => {
 		}
 	}
 
+	if (env.mode === 'test') {
+		// Prevent tests reaching the real Clash of Clans API.
+		// If any tests need a token for testing purposes they pass one in themselves, but should generally aim to disable the API with other means (e.g. via options).
+		process.env.COC_API_TOKEN = '';
+	}
+
 	return {
 		test: {
 			include: ['tests/app/**/*.ts'],
