@@ -12,6 +12,12 @@ export type HTTPApiOptions = {
 	 * @default true
 	 */
 	logErrors?: boolean;
+	/**
+	 * How long a request may take (in milliseconds) before it's aborted and fails (with a status of 0).
+	 *
+	 * @default no timeout
+	 */
+	timeout?: number;
 };
 
 export type HTTPGetOptions = {
@@ -37,9 +43,11 @@ export class HTTPError extends Error {
 
 export class HTTPApi {
 	private logErrors: boolean;
+	private timeout?: number;
 
 	constructor(options: HTTPApiOptions = {}) {
 		this.logErrors = options.logErrors ?? true;
+		this.timeout = options.timeout;
 	}
 
 	public get<T = unknown>(url: string, options: HTTPGetOptions = {}) {
@@ -58,6 +66,7 @@ export class HTTPApi {
 	public async fetch<T = unknown>(url: string, method: string, options: FetchOptions = {}) {
 		const { headers } = options;
 
+		const signal = this.timeout !== undefined ? AbortSignal.timeout(this.timeout) : undefined;
 		const fetchOptions: RequestInit = {
 			method,
 			headers: {
@@ -65,6 +74,7 @@ export class HTTPApi {
 				...headers,
 			},
 			body: 'data' in options ? JSON.stringify(options.data) : undefined,
+			signal,
 		};
 
 		try {
@@ -73,7 +83,11 @@ export class HTTPApi {
 			let body: unknown;
 			try {
 				body = response.status !== 204 ? await response.json() : null;
-			} catch {
+			} catch (err) {
+				if (signal?.aborted) {
+					throw err;
+				}
+
 				const message = 'Failed to parse JSON response';
 				throw new HTTPError(message, response.status);
 			}
