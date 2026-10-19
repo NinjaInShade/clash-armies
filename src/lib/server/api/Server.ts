@@ -90,6 +90,8 @@ export class Server {
 		await this.user.dispose();
 		await this.army.dispose();
 
+		await this.clashAPI.dispose();
+
 		this.hourlyTaskJob.stop();
 		await this.db.destroy();
 
