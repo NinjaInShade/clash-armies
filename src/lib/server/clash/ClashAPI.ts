@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import { COC_API_TOKEN } from '$app/env/private';
 import z from 'zod';
 import { logger, type Logger } from '#server/logger.ts';
@@ -16,6 +17,10 @@ export type ClashAPISettings = {
 	 * Overrides for request limits, mainly for tests.
 	 */
 	limits?: Partial<ClashAPILimits>;
+	/**
+	 * Overrides for retrying failed requests, mainly for tests.
+	 */
+	retries?: Partial<ClashAPIRetries>;
 };
 
 /**
@@ -35,6 +40,28 @@ export type ClashAPILimits = RequestLimiterOptions & {
 	requestTimeout: number;
 };
 
+/**
+ * How failed requests are retried.
+ *
+ * Only failures likely to pass are retried (e.g. 429).
+ */
+export type ClashAPIRetries = {
+	/** Maximum retries after the first attempt before giving up */
+	maxRetries: number;
+	/**
+	 * Delay before the first retry (in milliseconds), doubling for each retry after, with some randomness (up to half the value) so retries don't line up.
+	 *
+	 * NOTE: on a 429 (hit rate limits) every request is paused for this long, not just the one retried.
+	 */
+	baseDelay: number;
+	/**
+	 * Longest delay before a retry (in milliseconds), before the randomness.
+	 *
+	 * In practice if {@link maxRetries} is low enough, this option is not needed.
+	 */
+	maxDelay: number;
+};
+
 const API_BASE = 'https://api.clashofclans.com/v1';
 
 const DEFAULT_LIMITS: ClashAPILimits = {
@@ -42,6 +69,15 @@ const DEFAULT_LIMITS: ClashAPILimits = {
 	maxPerSecond: 20,
 	requestTimeout: SECOND * 15,
 };
+
+const DEFAULT_RETRIES: ClashAPIRetries = {
+	maxRetries: 3,
+	baseDelay: SECOND,
+	maxDelay: SECOND * 30,
+};
+
+/** Statuses of failed requests worth retrying */
+const RETRY_STATUSES = new Set([0, 429, 502, 504]);
 
 const ErrorBodySchema = z.object({
 	reason: z.string().optional(),
@@ -58,6 +94,7 @@ export class ClashAPI {
 	private http: HTTPApi;
 	private token?: string;
 	private limiter: RequestLimiter;
+	private retries: ClashAPIRetries;
 	/** Controller to abort requests in-flight */
 	private disposeController = new AbortController();
 
@@ -67,12 +104,13 @@ export class ClashAPI {
 		this.http = new HTTPApi({ logErrors: false, timeout: limits.requestTimeout });
 		this.token = settings.token ?? COC_API_TOKEN;
 		this.limiter = new RequestLimiter({ maxConcurrent: limits.maxConcurrent, maxPerSecond: limits.maxPerSecond });
+		this.retries = { ...DEFAULT_RETRIES, ...settings.retries };
 	}
 
 	/**
 	 * Makes a GET request, validating the response against the schema given.
 	 *
-	 * Requests are limited (see {@link ClashAPILimits}).
+	 * Requests are limited (see {@link ClashAPILimits}), and retried if they fail (see {@link ClashAPIRetries}).
 	 *
 	 * @param path path after the API version, e.g. "/leaguetiers"
 	 *
@@ -107,10 +145,39 @@ export class ClashAPI {
 	/**
 	 * Sends a single request (once the limits allow).
 	 *
+	 * If the request fails and is retryable, the request will be retried in line with {@link ClashAPIRetries} settings.
+	 *
 	 * @returns the response body.
 	 */
 	private async send(path: string): Promise<unknown> {
-		// TODO: back off on 429/5xx (429 especially as it can lock the token).
+		for (let retry = 0; ; retry++) {
+			try {
+				return await this.sendOnce(path);
+			} catch (err: unknown) {
+				if (!(err instanceof ClashAPIError) || !RETRY_STATUSES.has(err.status) || retry >= this.retries.maxRetries) {
+					throw err;
+				}
+
+				const delay = backoffDelay(this.retries, retry);
+				const delayFormatted = (delay / SECOND).toFixed(1);
+				const retryFormatted = retry + 1; // First retry value is 0, which reads weird
+				this.log.warn(`Request "${path}" failed: ${err.message} (retrying in ${delayFormatted}s [${retryFormatted}/${this.retries.maxRetries}])`);
+
+				if (err.status === 429) {
+					// Rate limited, so slow down every request, not just this one (going over again can lock the token out)
+					this.limiter.pause(delay);
+				}
+				await setTimeout(delay, undefined, { ref: false, signal: this.disposeController.signal });
+			}
+		}
+	}
+
+	/**
+	 * Sends a single request (once the limits allow).
+	 *
+	 * @returns the response body.
+	 */
+	private async sendOnce(path: string): Promise<unknown> {
 		// TODO: pause all requests on 503 (maintenance).
 		try {
 			return await this.limiter.run(() => {
@@ -175,6 +242,16 @@ export class ClashMaintenanceError extends ClashAPIError {
 	constructor(message: string, reason?: string) {
 		super(message, 503, reason);
 	}
+}
+
+/**
+ * How long to wait before a retry, doubling each time up to the max, with up to half taken off at random.
+ *
+ * @param retry 0 for the first retry
+ */
+function backoffDelay(retries: ClashAPIRetries, retry: number) {
+	const delay = Math.min(retries.baseDelay * 2 ** retry, retries.maxDelay);
+	return delay / 2 + (Math.random() * delay) / 2;
 }
 
 function toClashError(path: string, error: HTTPError) {

@@ -31,6 +31,8 @@ export class RequestLimiter {
 	private idle?: PromiseWithResolvers<void>;
 	/** When the next request may start */
 	private nextStartAt = 0;
+	/** No request starts before this (see {@link pause}) */
+	private pausedUntil = 0;
 	/** Controller to abort waiting requests */
 	private disposeController = new AbortController();
 
@@ -68,6 +70,17 @@ export class RequestLimiter {
 	}
 
 	/**
+	 * Stops any requests starting, until `ms` has passed (including those already waiting).
+	 *
+	 * Requests in-flight aren't affected, and pausing again only ever extends the pause.
+	 *
+	 * @param ms how long to pause for (in milliseconds)
+	 */
+	public pause(ms: number) {
+		this.pausedUntil = Math.max(this.pausedUntil, performance.now() + ms);
+	}
+
+	/**
 	 * Resolves once no requests are in-flight or waiting to start (resolves immediately if there are none).
 	 */
 	public async onceIdle() {
@@ -94,16 +107,28 @@ export class RequestLimiter {
 		}
 
 		try {
-			const now = performance.now();
-			const startAt = Math.max(now, this.nextStartAt);
-			this.nextStartAt = startAt + this.interval;
-			if (startAt > now) {
-				await setTimeout(startAt - now, undefined, { ref: false, signal });
+			let startAt = this.reserveStartTime();
+			while (startAt > performance.now()) {
+				await setTimeout(startAt - performance.now(), undefined, { ref: false, signal });
+
+				// Paused while waiting, so take a new start time after the pause.
+				if (this.pausedUntil > startAt) {
+					startAt = this.reserveStartTime();
+				}
 			}
 		} catch (err) {
 			this.release();
 			throw err;
 		}
+	}
+
+	/**
+	 * Takes the next start time, factoring in spacing due to {@link maxPerSecond} and any {@link pause}.
+	 */
+	private reserveStartTime() {
+		const startAt = Math.max(performance.now(), this.nextStartAt, this.pausedUntil);
+		this.nextStartAt = startAt + this.interval;
+		return startAt;
 	}
 
 	private release() {

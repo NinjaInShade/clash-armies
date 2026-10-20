@@ -1,11 +1,15 @@
 import { setTimeout } from 'node:timers/promises';
 import { describe, it, afterEach, vi } from 'vitest';
 import z from 'zod';
-import { ClashAPI, ClashAPIError, ClashMaintenanceError, ClashNotFoundError, type ClashAPILimits } from '#server/clash/ClashAPI.ts';
+import { ClashAPI, ClashAPIError, ClashMaintenanceError, ClashNotFoundError, type ClashAPILimits, type ClashAPIRetries } from '#server/clash/ClashAPI.ts';
 import { assert, hangUntilAborted, inSequence, mockFetch, mockResponse, type MockResponse } from '../testutil';
 
 const FAST_LIMITS: Partial<ClashAPILimits> = {
 	maxPerSecond: 1000,
+};
+
+const FAST_RETRIES: Partial<ClashAPIRetries> = {
+	baseDelay: 1,
 };
 
 /**
@@ -21,13 +25,13 @@ function createAPI(status: number, body: unknown, token = 'test-token') {
 /**
  * Creates an API whose requests get each response given in turn, recording each request made.
  */
-function createSequenceAPI(responses: MockResponse[], options: { token?: string; limits?: Partial<ClashAPILimits> } = {}) {
-	const { token = 'test-token', limits } = options;
+function createSequenceAPI(responses: MockResponse[], options: { token?: string; limits?: Partial<ClashAPILimits>; retries?: Partial<ClashAPIRetries> } = {}) {
+	const { token = 'test-token', limits, retries } = options;
 
 	const sequenceFn = inSequence(responses);
 	const calls = mockFetch(sequenceFn);
 
-	const api = new ClashAPI({ token, limits: { ...FAST_LIMITS, ...limits } });
+	const api = new ClashAPI({ token, limits: { ...FAST_LIMITS, ...limits }, retries: { ...FAST_RETRIES, ...retries } });
 
 	return { api, calls };
 }
@@ -164,7 +168,12 @@ describe('Clash API', function () {
 				return mockResponse(200, { name: 'test' });
 			});
 
-			const api = new ClashAPI({ token: 'test-token', limits: { ...FAST_LIMITS, maxConcurrent: 1, requestTimeout: 20 } });
+			const api = new ClashAPI({
+				token: 'test-token',
+				limits: { ...FAST_LIMITS, maxConcurrent: 1, requestTimeout: 20 },
+				// Otherwise the timed out request would be retried, and succeed
+				retries: { maxRetries: 0 },
+			});
 
 			const [stuck, next] = await Promise.allSettled([api.request('/test', testSchema), api.request('/test', testSchema)]);
 
@@ -174,6 +183,70 @@ describe('Clash API', function () {
 			assert.equal(err.status, 0);
 
 			assert.equal(next.status, 'fulfilled');
+		});
+	});
+
+	describe('Retries', function () {
+		const ok = mockResponse(200, { name: 'test' });
+
+		it('should retry network errors', async function () {
+			const { api, calls } = createSequenceAPI([new TypeError('fetch failed'), ok]);
+
+			const data = await api.request('/test', testSchema);
+			assert.deepEqual(data, { name: 'test' });
+			assert.lengthOf(calls, 2);
+		});
+
+		for (const status of [429, 502, 504]) {
+			it(`should retry a ${status}, giving up after the max retries`, async function () {
+				const { api, calls } = createSequenceAPI([mockResponse(status)], { retries: { maxRetries: 2 } });
+
+				const err = await api.request('/test', testSchema).catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+				assert.equal(err.status, status);
+				assert.lengthOf(calls, 3);
+			});
+		}
+
+		for (const status of [400, 403, 404, 500, 503]) {
+			it(`should not retry a ${status}`, async function () {
+				const { api, calls } = createSequenceAPI([mockResponse(status), ok]);
+
+				const err = await api.request('/test', testSchema).catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+				assert.lengthOf(calls, 1);
+			});
+		}
+
+		it('should not wait longer than the max delay', async function () {
+			const { api, calls } = createSequenceAPI([mockResponse(502), ok], {
+				retries: { baseDelay: 10 * 1000, maxDelay: 20 },
+			});
+
+			await api.request('/test', testSchema);
+
+			assert.lengthOf(calls, 2);
+
+			// 10-20ms, as the delay is randomised by up to half (allowing a little give)
+			const delay = calls[1].startedAt - calls[0].startedAt;
+			assert.isAtLeast(delay, 9);
+			assert.isBelow(delay, 100);
+		});
+
+		it('should pause every request on a 429', async function () {
+			// The pause is 25-50ms, as the delay is randomised by up to half
+			const { api, calls } = createSequenceAPI([mockResponse(429), ok], { retries: { baseDelay: 50 } });
+
+			const rateLimited = api.request('/test', testSchema);
+			await setTimeout(10);
+			const other = api.request('/test', testSchema);
+			await Promise.all([rateLimited, other]);
+
+			assert.lengthOf(calls, 3);
+			for (const call of calls.slice(1)) {
+				// Allow a little give
+				assert.isAtLeast(call.startedAt - calls[0].startedAt, 24);
+			}
 		});
 	});
 
@@ -202,6 +275,18 @@ describe('Clash API', function () {
 			const err = await api.request('/test', testSchema).catch((err) => err);
 			assert.equal(err.name, 'AbortError');
 			assert.lengthOf(calls, 0);
+		});
+
+		it('should stop requests waiting to retry', async function () {
+			const { api, calls } = createSequenceAPI([mockResponse(502)], { retries: { baseDelay: 10 * 1000 } });
+
+			const request = api.request('/test', testSchema);
+			await setTimeout(10);
+			await api.dispose();
+
+			const err = await request.catch((err) => err);
+			assert.equal(err.name, 'AbortError');
+			assert.lengthOf(calls, 1);
 		});
 	});
 });

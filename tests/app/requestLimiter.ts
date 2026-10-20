@@ -126,6 +126,39 @@ describe('Request limiter', function () {
 		});
 	});
 
+	describe('pause', function () {
+		it('should not start requests while paused', async function () {
+			const limiter = new RequestLimiter({ maxConcurrent: 1, maxPerSecond: 1000 });
+
+			const pausedAt = performance.now();
+			limiter.pause(30);
+			const startedAt = await limiter.run(async () => {
+				return performance.now();
+			});
+
+			// Allow a little give
+			assert.isAtLeast(startedAt - pausedAt, 28);
+		});
+
+		it('should pause requests already waiting for their start time', async function () {
+			// One every 50ms, so the second request waits until 50ms
+			const limiter = new RequestLimiter({ maxConcurrent: 2, maxPerSecond: 20 });
+
+			const firstAt = performance.now();
+			const requests = Array.from({ length: 2 }, () => {
+				return limiter.run(async () => {
+					return performance.now();
+				});
+			});
+			await setTimeout(10);
+			limiter.pause(100);
+
+			// Paused until 110ms, rather than starting at 50ms (allowing a little give)
+			const secondAt = (await Promise.all(requests))[1];
+			assert.isAtLeast(secondAt - firstAt, 105);
+		});
+	});
+
 	describe('dispose', function () {
 		it('should wait for in-flight requests', async function () {
 			const limiter = new RequestLimiter({ maxConcurrent: 1, maxPerSecond: 1000 });
@@ -176,6 +209,18 @@ describe('Request limiter', function () {
 			await limiter.dispose();
 
 			const err = await limiter.run(async () => {}).catch((err) => err);
+			assert.equal(err.name, 'AbortError');
+		});
+
+		it('should reject requests waiting out a pause', async function () {
+			const limiter = new RequestLimiter({ maxConcurrent: 1, maxPerSecond: 1000 });
+
+			limiter.pause(10 * 1000);
+			const request = limiter.run(async () => {});
+			await setTimeout(10);
+			await limiter.dispose();
+
+			const err = await request.catch((err) => err);
 			assert.equal(err.name, 'AbortError');
 		});
 	});
