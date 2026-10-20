@@ -1,6 +1,12 @@
 export type FetchOptions = {
 	data?: unknown;
 	headers?: Record<string, string>;
+	/**
+	 * Aborts the request, failing with a status of 0.
+	 *
+	 * If set, works alongside {@link HTTPApiOptions.timeout}.
+	 */
+	signal?: AbortSignal;
 };
 
 export type HTTPApiOptions = {
@@ -22,6 +28,18 @@ export type HTTPApiOptions = {
 
 export type HTTPGetOptions = {
 	headers?: Record<string, string>;
+	/** See {@link FetchOptions.signal} */
+	signal?: AbortSignal;
+};
+
+export type HTTPPostOptions = {
+	/** See {@link FetchOptions.signal} */
+	signal?: AbortSignal;
+};
+
+export type HTTPDeleteOptions = {
+	/** See {@link FetchOptions.signal} */
+	signal?: AbortSignal;
 };
 
 export type APIErrors = Record<string, string[] | undefined> | string;
@@ -51,22 +69,32 @@ export class HTTPApi {
 	}
 
 	public get<T = unknown>(url: string, options: HTTPGetOptions = {}) {
-		const { headers } = options;
-		return this.fetch<T>(url, 'GET', { headers });
+		const { headers, signal } = options;
+		return this.fetch<T>(url, 'GET', { headers, signal });
 	}
 
-	public post<T = unknown>(url: string, data: unknown) {
-		return this.fetch<T>(url, 'POST', { data });
+	public post<T = unknown>(url: string, data: unknown, options: HTTPPostOptions = {}) {
+		const { signal } = options;
+		return this.fetch<T>(url, 'POST', { data, signal });
 	}
 
-	public delete<T = unknown>(url: string, data: unknown) {
-		return this.fetch<T>(url, 'DELETE', { data });
+	public delete<T = unknown>(url: string, data: unknown, options: HTTPDeleteOptions = {}) {
+		const { signal } = options;
+		return this.fetch<T>(url, 'DELETE', { data, signal });
 	}
 
 	public async fetch<T = unknown>(url: string, method: string, options: FetchOptions = {}) {
 		const { headers } = options;
 
-		const signal = this.timeout !== undefined ? AbortSignal.timeout(this.timeout) : undefined;
+		const signals: AbortSignal[] = [];
+		if (options.signal) {
+			signals.push(options.signal);
+		}
+		if (this.timeout !== undefined) {
+			signals.push(AbortSignal.timeout(this.timeout));
+		}
+
+		const signal = signals.length ? AbortSignal.any(signals) : undefined;
 		const fetchOptions: RequestInit = {
 			method,
 			headers: {
