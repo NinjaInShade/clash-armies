@@ -25,13 +25,16 @@ function createAPI(status: number, body: unknown, token = 'test-token') {
 /**
  * Creates an API whose requests get each response given in turn, recording each request made.
  */
-function createSequenceAPI(responses: MockResponse[], options: { token?: string; limits?: Partial<ClashAPILimits>; retries?: Partial<ClashAPIRetries> } = {}) {
-	const { token = 'test-token', limits, retries } = options;
+function createSequenceAPI(
+	responses: MockResponse[],
+	options: { token?: string; limits?: Partial<ClashAPILimits>; retries?: Partial<ClashAPIRetries>; maintenancePause?: number } = {}
+) {
+	const { token = 'test-token', limits, retries, maintenancePause } = options;
 
 	const sequenceFn = inSequence(responses);
 	const calls = mockFetch(sequenceFn);
 
-	const api = new ClashAPI({ token, limits: { ...FAST_LIMITS, ...limits }, retries: { ...FAST_RETRIES, ...retries } });
+	const api = new ClashAPI({ token, limits: { ...FAST_LIMITS, ...limits }, retries: { ...FAST_RETRIES, ...retries }, maintenancePause });
 
 	return { api, calls };
 }
@@ -247,6 +250,37 @@ describe('Clash API', function () {
 				// Allow a little give
 				assert.isAtLeast(call.startedAt - calls[0].startedAt, 24);
 			}
+		});
+	});
+
+	describe('Maintenance', function () {
+		const ok = mockResponse(200, { name: 'test' });
+
+		it('should not send requests for a while after a maintenance response', async function () {
+			const { api, calls } = createSequenceAPI([mockResponse(503, { reason: 'inMaintenance' }), ok], { maintenancePause: 30 });
+
+			const maintenance = await api.request('/test', testSchema).catch((err) => err);
+			assert.instanceOf(maintenance, ClashMaintenanceError);
+
+			const paused = await api.request('/test', testSchema).catch((err) => err);
+			assert.instanceOf(paused, ClashMaintenanceError);
+			assert.lengthOf(calls, 1);
+
+			await setTimeout(40);
+			const data = await api.request('/test', testSchema);
+			assert.deepEqual(data, { name: 'test' });
+			assert.lengthOf(calls, 2);
+		});
+
+		it('should not send requests queued before a maintenance response', async function () {
+			const { api, calls } = createSequenceAPI([mockResponse(503), ok], { limits: { maxConcurrent: 1 } });
+
+			const results = await Promise.allSettled([api.request('/test', testSchema), api.request('/test', testSchema)]);
+			for (const result of results) {
+				assert.equal(result.status, 'rejected');
+				assert.instanceOf((result as PromiseRejectedResult).reason, ClashMaintenanceError);
+			}
+			assert.lengthOf(calls, 1);
 		});
 	});
 

@@ -4,7 +4,7 @@ import z from 'zod';
 import { logger, type Logger } from '#server/logger.ts';
 import { RequestLimiter, type RequestLimiterOptions } from '#server/RequestLimiter.ts';
 import { HTTPApi, HTTPError } from '#shared/http.ts';
-import { SECOND } from '#shared/utils.ts';
+import { SECOND, MINUTE } from '#shared/utils.ts';
 
 export type ClashAPISettings = {
 	/**
@@ -21,6 +21,14 @@ export type ClashAPISettings = {
 	 * Overrides for retrying failed requests, mainly for tests.
 	 */
 	retries?: Partial<ClashAPIRetries>;
+	/**
+	 * How long after a maintenance response (503) requests fail straight away without being sent (in milliseconds).
+	 *
+	 * Maintenance can potentially last a while, so failing (rather than waiting) lets callers skip doing any work until it's over
+	 *
+	 * @default 5 minutes
+	 */
+	maintenancePause?: number;
 };
 
 /**
@@ -79,6 +87,8 @@ const DEFAULT_RETRIES: ClashAPIRetries = {
 /** Statuses of failed requests worth retrying */
 const RETRY_STATUSES = new Set([0, 429, 502, 504]);
 
+const DEFAULT_MAINTENANCE_PAUSE = MINUTE * 5;
+
 const ErrorBodySchema = z.object({
 	reason: z.string().optional(),
 	message: z.string().optional(),
@@ -95,6 +105,9 @@ export class ClashAPI {
 	private token?: string;
 	private limiter: RequestLimiter;
 	private retries: ClashAPIRetries;
+	private maintenancePause: number;
+	/** Requests fail straight away until this (see {@link ClashAPISettings.maintenancePause}) */
+	private maintenanceUntil = 0;
 	/** Controller to abort requests in-flight */
 	private disposeController = new AbortController();
 
@@ -105,6 +118,7 @@ export class ClashAPI {
 		this.token = settings.token ?? COC_API_TOKEN;
 		this.limiter = new RequestLimiter({ maxConcurrent: limits.maxConcurrent, maxPerSecond: limits.maxPerSecond });
 		this.retries = { ...DEFAULT_RETRIES, ...settings.retries };
+		this.maintenancePause = settings.maintenancePause ?? DEFAULT_MAINTENANCE_PAUSE;
 	}
 
 	/**
@@ -115,7 +129,7 @@ export class ClashAPI {
 	 * @param path path after the API version, e.g. "/leaguetiers"
 	 *
 	 * @throws {ClashNotFoundError} on a 404
-	 * @throws {ClashMaintenanceError} on a 503
+	 * @throws {ClashMaintenanceError} on a 503, or for a while after one (see {@link ClashAPISettings.maintenancePause})
 	 * @throws {ClashAPIError} on any other failed request, or if the response doesn't match the schema
 	 * @throws {DOMException} an `AbortError` if disposed before it finished
 	 */
@@ -178,9 +192,12 @@ export class ClashAPI {
 	 * @returns the response body.
 	 */
 	private async sendOnce(path: string): Promise<unknown> {
-		// TODO: pause all requests on 503 (maintenance).
 		try {
 			return await this.limiter.run(() => {
+				if (performance.now() < this.maintenanceUntil) {
+					throw new ClashMaintenanceError(`Request to "${path}" not sent, as the API is under maintenance`);
+				}
+
 				return this.http.get(`${API_BASE}${path}`, {
 					headers: {
 						Authorization: `Bearer ${this.token}`,
@@ -194,7 +211,11 @@ export class ClashAPI {
 			this.disposeController.signal.throwIfAborted();
 
 			if (err instanceof HTTPError) {
-				throw toClashError(path, err);
+				const clashError = toClashError(path, err);
+				if (clashError instanceof ClashMaintenanceError) {
+					this.maintenanceUntil = performance.now() + this.maintenancePause;
+				}
+				throw clashError;
 			}
 			throw err;
 		}
