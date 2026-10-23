@@ -292,6 +292,32 @@ describe('Clash API', function () {
 		});
 	});
 
+	describe('Stats', function () {
+		it('should count requests sent, retries and failures by status', async function () {
+			const { api } = createSequenceAPI([mockResponse(429), mockResponse(200, { name: 'test' }), mockResponse(404), mockResponse(200, { unexpected: true })]);
+
+			await api.request('/test', testSchema);
+			await api.request('/test', testSchema).catch(() => {});
+			await api.request('/test', testSchema).catch(() => {});
+
+			const { sent, retries, failures, lastFailure } = api.stats;
+			assert.equal(sent, 4);
+			assert.equal(retries, 1);
+			assert.deepEqual(failures, { 200: 1, 404: 1, 429: 1 });
+			assert.include(lastFailure?.message, 'Unexpected response');
+		});
+
+		it('should not count requests not sent', async function () {
+			const { api } = createAPI(200, { name: 'test' });
+
+			api.pause();
+			await api.request('/test', testSchema).catch(() => {});
+
+			assert.equal(api.stats.sent, 0);
+			assert.deepEqual(api.stats.failures, {});
+		});
+	});
+
 	describe('Pause', function () {
 		const ok = mockResponse(200, { name: 'test' });
 

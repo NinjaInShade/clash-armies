@@ -70,7 +70,21 @@ export type ClashAPIRetries = {
 	maxDelay: number;
 };
 
-const API_BASE = 'https://api.clashofclans.com/v1';
+/**
+ * Counts of the requests made since the client was created (i.e. since the server started), for monitoring.
+ */
+export type ClashAPIStats = {
+	/** When counting started */
+	since: Date;
+	/** Requests sent, retries included (not those failed before sending, e.g. while paused) */
+	sent: number;
+	/** How many sent requests were retries */
+	retries: number;
+	/** Failed requests by status */
+	failures: Record<number, number>;
+	/** The most recent failure */
+	lastFailure: { at: Date; message: string } | null;
+};
 
 const DEFAULT_LIMITS: ClashAPILimits = {
 	maxConcurrent: 2,
@@ -113,6 +127,8 @@ export class ClashAPI {
 	/** Controller to abort requests in-flight */
 	private disposeController = new AbortController();
 
+	private _stats: ClashAPIStats = { since: new Date(), sent: 0, retries: 0, failures: {}, lastFailure: null };
+
 	constructor(settings: ClashAPISettings = {}) {
 		const limits = { ...DEFAULT_LIMITS, ...settings.limits };
 		this.log = logger('clash-armies:clash-api');
@@ -154,7 +170,9 @@ export class ClashAPI {
 		const result = schema.safeParse(body);
 		if (!result.success) {
 			this.log.error(`Unexpected response from "${path}"`, result.error.issues);
-			throw new ClashAPIError(`Unexpected response from "${path}"`, 200);
+			const err = new ClashAPIError(`Unexpected response from "${path}"`, 200);
+			this.recordFailure(err);
+			throw err;
 		}
 
 		this.log.debug(`Request "${path}" parsed body:`, result.data);
@@ -178,6 +196,7 @@ export class ClashAPI {
 					throw err;
 				}
 
+				this._stats.retries++;
 				const delay = backoffDelay(this.retries, retry);
 				const delayFormatted = (delay / SECOND).toFixed(1);
 				const retryFormatted = retry + 1; // First retry value is 0, which reads weird
@@ -207,6 +226,8 @@ export class ClashAPI {
 					throw new ClashMaintenanceError(`Request to "${path}" not sent, as the API is under maintenance`);
 				}
 
+				this._stats.sent++;
+
 				return this.http.get(`${API_BASE}${path}`, {
 					headers: {
 						Authorization: `Bearer ${this.token}`,
@@ -221,6 +242,7 @@ export class ClashAPI {
 
 			if (err instanceof HTTPError) {
 				const clashError = toClashError(path, err);
+				this.recordFailure(clashError);
 				if (clashError instanceof ClashMaintenanceError) {
 					this.maintenanceUntil = performance.now() + this.maintenancePause;
 				}
@@ -228,6 +250,13 @@ export class ClashAPI {
 			}
 			throw err;
 		}
+	}
+
+	/**
+	 * Statistics for requests made - see {@link ClashAPIStats}.
+	 */
+	public get stats(): ClashAPIStats {
+		return structuredClone(this._stats);
 	}
 
 	/**
@@ -253,6 +282,11 @@ export class ClashAPI {
 	 */
 	public resume() {
 		this._paused = false;
+	}
+
+	private recordFailure(err: ClashAPIError) {
+		this._stats.failures[err.status] = (this._stats.failures[err.status] ?? 0) + 1;
+		this._stats.lastFailure = { at: new Date(), message: err.message };
 	}
 
 	public async dispose() {
