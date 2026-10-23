@@ -108,6 +108,8 @@ export class ClashAPI {
 	private maintenancePause: number;
 	/** Requests fail straight away until this (see {@link ClashAPISettings.maintenancePause}) */
 	private maintenanceUntil = 0;
+	/** Requests fail straight away while paused (see {@link pause}) */
+	private _paused = false;
 	/** Controller to abort requests in-flight */
 	private disposeController = new AbortController();
 
@@ -130,12 +132,16 @@ export class ClashAPI {
 	 *
 	 * @throws {ClashNotFoundError} on a 404
 	 * @throws {ClashMaintenanceError} on a 503, or for a while after one (see {@link ClashAPISettings.maintenancePause})
+	 * @throws {ClashPausedError} while paused (see {@link pause})
 	 * @throws {ClashAPIError} on any other failed request, or if the response doesn't match the schema
 	 * @throws {DOMException} an `AbortError` if disposed before it finished
 	 */
 	public async request<T extends z.ZodType>(path: string, schema: T): Promise<z.output<T>> {
 		if (!this.token) {
 			throw new ClashAPIError('No Clash of Clans API token set', 0);
+		}
+		if (this._paused) {
+			throw new ClashPausedError(`Request to "${path}" not sent, as requests are paused`);
 		}
 
 		// Don't accidentally allow requests to be made if we're disposed
@@ -168,7 +174,7 @@ export class ClashAPI {
 			try {
 				return await this.sendOnce(path);
 			} catch (err: unknown) {
-				if (!(err instanceof ClashAPIError) || !RETRY_STATUSES.has(err.status) || retry >= this.retries.maxRetries) {
+				if (!(err instanceof ClashAPIError) || err instanceof ClashPausedError || !RETRY_STATUSES.has(err.status) || retry >= this.retries.maxRetries) {
 					throw err;
 				}
 
@@ -194,6 +200,9 @@ export class ClashAPI {
 	private async sendOnce(path: string): Promise<unknown> {
 		try {
 			return await this.limiter.run(() => {
+				if (this._paused) {
+					throw new ClashPausedError(`Request to "${path}" not sent, as requests are paused`);
+				}
 				if (performance.now() < this.maintenanceUntil) {
 					throw new ClashMaintenanceError(`Request to "${path}" not sent, as the API is under maintenance`);
 				}
@@ -219,6 +228,31 @@ export class ClashAPI {
 			}
 			throw err;
 		}
+	}
+
+	/**
+	 * Whether requests are paused (see {@link pause}).
+	 */
+	public get paused() {
+		return this._paused;
+	}
+
+	/**
+	 * Pauses every request, so nothing uses the API until {@link resume}.
+	 *
+	 * Requests fail straight away with a {@link ClashPausedError}, including any waiting to be sent or retried.
+	 *
+	 * Requests in-flight aren't affected.
+	 */
+	public pause() {
+		this._paused = true;
+	}
+
+	/**
+	 * Resumes requests after {@link pause}.
+	 */
+	public resume() {
+		this._paused = false;
 	}
 
 	public async dispose() {
@@ -262,6 +296,17 @@ export class ClashMaintenanceError extends ClashAPIError {
 
 	constructor(message: string, reason?: string) {
 		super(message, 503, reason);
+	}
+}
+
+/**
+ * Requests are paused (see {@link ClashAPI.pause}), so the request wasn't sent.
+ */
+export class ClashPausedError extends ClashAPIError {
+	public name = 'ClashPausedError';
+
+	constructor(message: string) {
+		super(message, 0);
 	}
 }
 

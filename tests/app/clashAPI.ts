@@ -1,7 +1,15 @@
 import { setTimeout } from 'node:timers/promises';
 import { describe, it, afterEach, vi } from 'vitest';
 import z from 'zod';
-import { ClashAPI, ClashAPIError, ClashMaintenanceError, ClashNotFoundError, type ClashAPILimits, type ClashAPIRetries } from '#server/clash/ClashAPI.ts';
+import {
+	ClashAPI,
+	ClashAPIError,
+	ClashMaintenanceError,
+	ClashNotFoundError,
+	ClashPausedError,
+	type ClashAPILimits,
+	type ClashAPIRetries,
+} from '#server/clash/ClashAPI.ts';
 import { assert, hangUntilAborted, inSequence, mockFetch, mockResponse, type MockResponse } from '../testutil';
 
 const FAST_LIMITS: Partial<ClashAPILimits> = {
@@ -280,6 +288,49 @@ describe('Clash API', function () {
 				assert.equal(result.status, 'rejected');
 				assert.instanceOf((result as PromiseRejectedResult).reason, ClashMaintenanceError);
 			}
+			assert.lengthOf(calls, 1);
+		});
+	});
+
+	describe('Pause', function () {
+		const ok = mockResponse(200, { name: 'test' });
+
+		it('should not send requests while paused, until resumed', async function () {
+			const { api, calls } = createSequenceAPI([ok]);
+
+			api.pause();
+			assert.isTrue(api.paused);
+			const err = await api.request('/test', testSchema).catch((err) => err);
+			assert.instanceOf(err, ClashPausedError);
+			assert.lengthOf(calls, 0);
+
+			api.resume();
+			assert.deepEqual(await api.request('/test', testSchema), { name: 'test' });
+			assert.lengthOf(calls, 1);
+		});
+
+		it('should not send requests queued before pausing', async function () {
+			const { api, calls } = createSequenceAPI([ok], { limits: { maxPerSecond: 10 } });
+
+			const requests = Promise.allSettled([api.request('/test', testSchema), api.request('/test', testSchema)]);
+			await setTimeout(10);
+			api.pause();
+			const [first, second] = await requests;
+
+			// The first starts straight away, the second waits its turn
+			assert.equal(first.status, 'fulfilled');
+			assert.instanceOf((second as PromiseRejectedResult).reason, ClashPausedError);
+			assert.lengthOf(calls, 1);
+		});
+
+		it('should not retry once paused', async function () {
+			const { api, calls } = createSequenceAPI([mockResponse(502), ok], { retries: { baseDelay: 20 } });
+
+			const request = api.request('/test', testSchema);
+			await setTimeout(5);
+			api.pause();
+
+			assert.instanceOf(await request.catch((err) => err), ClashPausedError);
 			assert.lengthOf(calls, 1);
 		});
 	});
