@@ -6,6 +6,12 @@ import type { SessionUser } from '#server/auth/session.ts';
 import { hasAuth, requireAuth, hasRoles, requireRoles } from '#server/auth/utils.ts';
 import { BANNERS } from '#shared/utils.ts';
 
+/** A request made to a {@link mockFetch} stub */
+export type FetchCall = { url: string; init?: RequestInit; startedAt: number };
+
+/** A response to give from a {@link mockFetch} stub, or an `Error` to throw (e.g. a network error) */
+export type MockResponse = Response | Error;
+
 export const USER: SessionUser = {
 	id: 1,
 	username: 'test',
@@ -96,6 +102,84 @@ export function assertArmies(actual: Army[], expected: Record<string, unknown>[]
 		assert.isBoolean(army.hasGuide);
 		assert.isNumber(army.commentsCount);
 	}
+}
+
+/**
+ * Stubs `fetch` so no real network requests are made, answering each request with `respond`.
+ *
+ * Returns the requests made, which is added to as requests come in.
+ */
+export function mockFetch(respond: (call: FetchCall, index: number) => MockResponse | Promise<MockResponse>): FetchCall[] {
+	const calls: FetchCall[] = [];
+
+	vitest.vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+		const call = { url: String(url), init, startedAt: performance.now() };
+		calls.push(call);
+
+		const response = await respond(call, calls.length - 1);
+		if (response instanceof Error) {
+			throw response;
+		}
+
+		// Cloned so the same response can be given more than once
+		return response.clone();
+	});
+
+	return calls;
+}
+
+/**
+ * Creates a response, with a JSON `body` (or the text given, if a string).
+ */
+export function mockResponse(status: number, body: unknown = {}): Response {
+	let text: string;
+	if (typeof body === 'string') {
+		text = body;
+	} else {
+		text = JSON.stringify(body);
+	}
+	return new Response(text, { status });
+}
+
+/**
+ * Responds with each response given in turn, the last being repeated for any further requests.
+ */
+export function inSequence(responses: MockResponse[]) {
+	return (_call: FetchCall, index: number) => {
+		return responses[Math.min(index, responses.length - 1)];
+	};
+}
+
+/**
+ * Responds from `routes`, keyed by `toKey`, and a 404 for anything else.
+ *
+ * A route's value is the JSON body to respond with (status 200), or a {@link MockResponse}.
+ */
+export function byRoute(routes: Record<string, unknown>, toKey = (url: string) => url) {
+	return (call: FetchCall) => {
+		const route = routes[toKey(call.url)];
+		if (route === undefined) {
+			return mockResponse(404, { reason: 'notFound' });
+		}
+		if (route instanceof Response || route instanceof Error) {
+			return route;
+		}
+		return mockResponse(200, route);
+	};
+}
+
+/**
+ * Never responds, only rejecting once the request is aborted.
+ */
+export function hangUntilAborted(init?: RequestInit): Promise<never> {
+	if (init?.signal?.aborted) {
+		return Promise.reject(init.signal.reason);
+	}
+	return new Promise((_resolve, reject) => {
+		init?.signal?.addEventListener('abort', () => {
+			reject(init.signal?.reason);
+		});
+	});
 }
 
 const throwsAsync = async function (fn: (...args: unknown[]) => Promise<unknown>, pattern?: string | RegExp) {
