@@ -400,4 +400,364 @@ describe('Clash API', function () {
 			assert.lengthOf(calls, 1);
 		});
 	});
+
+	describe('Endpoints', function () {
+		describe('League tiers', function () {
+			it('should return every league tier with its tier number', async function () {
+				const icons = { small: 'https://api-assets.clashofclans.com/small.png', large: 'https://api-assets.clashofclans.com/large.png' };
+				const mockData = {
+					items: [
+						{ id: 105000000, name: 'Unranked', iconUrls: icons },
+						{ id: 105000033, name: 'Electro League 33', iconUrls: icons },
+						{ id: 105000036, name: 'Legend I', iconUrls: icons },
+					],
+					paging: { cursors: {} },
+				};
+				const { api, calls } = createAPI(200, mockData);
+
+				const tiers = await api.getLeagueTiers();
+				assert.deepEqual(tiers, [
+					{ id: 105000000, tier: 0, name: 'Unranked' },
+					{ id: 105000033, tier: 33, name: 'Electro League 33' },
+					{ id: 105000036, tier: 36, name: 'Legend I' },
+				]);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/leaguetiers']
+				);
+			});
+
+			it('should reject unexpected tier IDs', async function () {
+				const { api } = createAPI(200, { items: [{ id: 29000000, name: 'Unranked' }] });
+
+				const err = await api.getLeagueTiers().catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+			});
+		});
+
+		describe('Locations', function () {
+			it('should return every location, countries and wider areas', async function () {
+				const mockData = {
+					items: [
+						{ id: 32000000, name: 'Europe', isCountry: false },
+						{ id: 32000249, name: 'United States', isCountry: true, countryCode: 'US' },
+					],
+				};
+				const { api, calls } = createAPI(200, mockData);
+
+				const locations = await api.getLocations();
+				assert.deepEqual(locations, [
+					{ id: 32000000, name: 'Europe', isCountry: false },
+					{ id: 32000249, name: 'United States', isCountry: true },
+				]);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/locations']
+				);
+			});
+		});
+
+		describe('Player rankings', function () {
+			it('should return ranked players without their names', async function () {
+				const legendI = { id: 105000036, name: 'Legend I', iconUrls: {} };
+				const mockData = {
+					items: [
+						{
+							tag: '#YV9PYY8C',
+							name: 'Player 1',
+							expLevel: 234,
+							trophies: 5624,
+							attackWins: 944,
+							defenseWins: 29,
+							rank: 1,
+							previousRank: 4,
+							clan: { tag: '#2J1YUGCCY', name: 'Clan', badgeUrls: {} },
+							leagueTier: legendI,
+						},
+						{ tag: '#2PP', name: 'Player 2', expLevel: 200, trophies: 5600, attackWins: 900, defenseWins: 20, rank: 2, previousRank: 1, leagueTier: legendI },
+					],
+					paging: { cursors: { after: 'eyJwb3MiOjJ9' } },
+				};
+				const { api, calls } = createAPI(200, mockData);
+
+				const rankings = await api.getPlayerRankings('global', 2);
+				const leagueTier = { id: 105000036, tier: 36, name: 'Legend I' };
+				assert.deepEqual(rankings, [
+					{ tag: '#YV9PYY8C', rank: 1, trophies: 5624, leagueTier },
+					{ tag: '#2PP', rank: 2, trophies: 5600, leagueTier },
+				]);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/locations/global/rankings/players?limit=2']
+				);
+			});
+
+			it('should request a location by its ID', async function () {
+				const { api, calls } = createAPI(200, { items: [] });
+
+				await api.getPlayerRankings(32000006, 100);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/locations/32000006/rankings/players?limit=100']
+				);
+			});
+
+			it('should reject players without a league tier', async function () {
+				const { api } = createAPI(200, { items: [{ tag: '#2PP', name: 'Player', trophies: 5000, rank: 1 }] });
+
+				const err = await api.getPlayerRankings('global', 1).catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+			});
+		});
+
+		describe('Player', function () {
+			function profile(overrides: Record<string, unknown> = {}) {
+				const legendI = { id: 105000036, name: 'Legend I', iconUrls: {} };
+				return {
+					tag: '#YV9PYY8C',
+					name: 'Player',
+					townHallLevel: 18,
+					expLevel: 234,
+					trophies: 5624,
+					clan: { tag: '#2J2YUGCCY', name: 'Clan', badgeUrls: {} },
+					leagueTier: legendI,
+					currentLeagueGroupTag: '#0',
+					currentLeagueSeasonId: 1791176400,
+					previousLeagueGroupTag: '#80VC9J0',
+					previousLeagueSeasonId: 1790571600,
+					troops: [],
+					heroes: [],
+					...overrides,
+				};
+			}
+
+			it('should return a player', async function () {
+				const { api, calls } = createAPI(200, profile());
+
+				const player = await api.getPlayer('#YV9PYY8C');
+				assert.deepEqual(player, {
+					tag: '#YV9PYY8C',
+					townHall: 18,
+					leagueTier: { id: 105000036, tier: 36, name: 'Legend I' },
+					trophies: 5624,
+					clanTag: '#2J2YUGCCY',
+					leagueGroup: null,
+					leagueWeekStart: null,
+				});
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/players/%23YV9PYY8C']
+				);
+			});
+
+			it("should return the player's current league group", async function () {
+				const electro33 = { id: 105000033, name: 'Electro League 33', iconUrls: {} };
+				const { api } = createAPI(200, profile({ leagueTier: electro33, currentLeagueGroupTag: '#2QRLQQ9' }));
+
+				const player = await api.getPlayer('#YV9PYY8C');
+				assert.deepEqual(player.leagueGroup, { tag: '#2QRLQQ9', seasonId: 1791176400 });
+				// The season ID is when the week started
+				assert.deepEqual(player.leagueWeekStart, new Date('2026-10-05T05:00:00Z'));
+			});
+
+			it('should give no league group when the field is missing (as in Legend I)', async function () {
+				const data = profile({ currentLeagueSeasonId: 0 });
+				delete (data as Record<string, unknown>).currentLeagueGroupTag;
+				const { api } = createAPI(200, data);
+
+				const player = await api.getPlayer('#YV9PYY8C');
+				assert.isNull(player.leagueGroup);
+				assert.isNull(player.leagueWeekStart);
+			});
+
+			it('should throw a not found error for missing players', async function () {
+				const { api } = createAPI(404, { reason: 'notFound', message: 'Not found with tag #2PP' });
+
+				const err = await api.getPlayer('#2PP').catch((err) => err);
+				assert.instanceOf(err, ClashNotFoundError);
+			});
+		});
+
+		describe('Battle log', function () {
+			function entry(overrides: Record<string, unknown> = {}) {
+				const loot = [{ name: 'Elixir', amount: 0 }];
+				return {
+					battleType: 'legend',
+					attack: true,
+					armyShareCode: 'h0p9e14_32u5x7-5x80s4x2-1x120',
+					opponentPlayerTag: '#8UPYJCU2J',
+					opponentName: 'Opponent',
+					opponentTownHallLevel: 17,
+					stars: 3,
+					destructionPercentage: 100,
+					lootedResources: loot,
+					extraLootedResources: loot,
+					availableLoot: loot,
+					battleTime: 142,
+					battleTimestamp: '20261013T055527.000Z',
+					...overrides,
+				};
+			}
+
+			it('should return normalised battles', async function () {
+				const { api, calls } = createAPI(200, { items: [entry()] });
+
+				const log = await api.getBattleLog('#YV9PYY8C');
+				assert.deepEqual(log, [
+					{
+						battleType: 'legend',
+						attack: true,
+						opponentTag: '#8UPYJCU2J',
+						opponentTownHall: 18,
+						armyShareCode: 'h0p9e14_32u5x7-5x80s4x2-1x120',
+						stars: 3,
+						destructionPercentage: 100,
+						durationSeconds: 142,
+						battleAt: new Date('2026-10-13T05:55:27.000Z'),
+					},
+				]);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/players/%23YV9PYY8C/battlelog']
+				);
+			});
+
+			it('should normalise battle types', async function () {
+				const types = ['legend', 'ranked', 'homeVillage', 'RANKED', 'HOME_VILLAGE', 'friendly'];
+				const { api } = createAPI(200, { items: types.map((battleType) => entry({ battleType })) });
+
+				const log = await api.getBattleLog('#YV9PYY8C');
+				assert.deepEqual(
+					log.map((battle) => battle.battleType),
+					['legend', 'ranked', 'homeVillage', 'ranked', 'homeVillage', 'other']
+				);
+			});
+
+			it('should give a null army when the attacker deployed nothing', async function () {
+				const { api } = createAPI(200, { items: [entry({ attack: false, armyShareCode: null, stars: 0, destructionPercentage: 0, battleTime: 180 })] });
+
+				const [battle] = await api.getBattleLog('#YV9PYY8C');
+				assert.equal(battle.armyShareCode, null);
+			});
+
+			it('should give a null opponent when there was none, keeping the rest of the log', async function () {
+				// As returned for a ranked attack that never happened
+				const empty = entry({
+					battleType: 'ranked',
+					armyShareCode: null,
+					opponentPlayerTag: null,
+					opponentName: null,
+					opponentTownHallLevel: 0,
+					stars: 0,
+					destructionPercentage: 0,
+					battleTime: 0,
+				});
+				const { api } = createAPI(200, { items: [entry(), empty] });
+
+				const log = await api.getBattleLog('#YV9PYY8C');
+				assert.lengthOf(log, 2);
+				assert.containSubset(log[1], { opponentTag: null, opponentTownHall: null, armyShareCode: null });
+			});
+
+			it('should drop entries that are unexpected, keeping the rest of the log', async function () {
+				const { api } = createAPI(200, {
+					items: [entry({ battleTimestamp: '2026-10-13T05:55:27.000Z' }), entry({ stars: null }), entry({ opponentPlayerTag: '#KEPT' })],
+				});
+
+				const log = await api.getBattleLog('#YV9PYY8C');
+				assert.deepEqual(
+					log.map((battle) => battle.opponentTag),
+					['#KEPT']
+				);
+			});
+
+			it('should throw on an unexpected log', async function () {
+				const { api } = createAPI(200, { items: 'unexpected' });
+
+				const err = await api.getBattleLog('#YV9PYY8C').catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+			});
+		});
+
+		describe('Clan members', function () {
+			function member(overrides: Record<string, unknown> = {}) {
+				return {
+					tag: '#QU0YLQYUL',
+					name: 'Player',
+					role: 'member',
+					townHallLevel: 17,
+					expLevel: 220,
+					leagueTier: { id: 105000033, name: 'Electro League 33', iconUrls: {} },
+					trophies: 1234,
+					clanRank: 1,
+					previousClanRank: 1,
+					donations: 0,
+					donationsReceived: 0,
+					...overrides,
+				};
+			}
+
+			it('should return members with their town hall and tier', async function () {
+				const unranked = member({ tag: '#NOTIER', leagueTier: undefined });
+				const { api, calls } = createAPI(200, { items: [member(), unranked] });
+
+				const members = await api.getClanMembers('#2J2YUGCCY');
+				assert.deepEqual(members, [
+					{ tag: '#QU0YLQYUL', townHall: 17, leagueTier: { id: 105000033, tier: 33, name: 'Electro League 33' }, trophies: 1234 },
+					{ tag: '#NOTIER', townHall: 17, leagueTier: null, trophies: 1234 },
+				]);
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/clans/%232J2YUGCCY/members']
+				);
+			});
+		});
+
+		describe('League group', function () {
+			const group = { tag: '#8URR2QQ', seasonId: 1791781200 };
+
+			function member(overrides: Record<string, unknown> = {}) {
+				return {
+					playerTag: '#QU0YLQYUL',
+					playerName: 'Player',
+					clanTag: '#2RGUGCPVJ',
+					clanName: 'Clan',
+					leagueTrophies: 547,
+					attackWinCount: 10,
+					attackLoseCount: 0,
+					defenseWinCount: 0,
+					defenseLoseCount: 7,
+					...overrides,
+				};
+			}
+
+			it('should return the members of the group', async function () {
+				const { api, calls } = createAPI(200, {
+					members: [member(), member({ playerTag: '#2PP', leagueTrophies: 120, attackWinCount: 2, attackLoseCount: 3 })],
+					attackLogs: [],
+					defenseLogs: [],
+				});
+
+				const leagueGroup = await api.getLeagueGroup(group, '#YV9PYY8C');
+				assert.deepEqual(leagueGroup, {
+					members: [
+						{ tag: '#QU0YLQYUL', trophies: 547, attackWins: 10, attackLosses: 0 },
+						{ tag: '#2PP', trophies: 120, attackWins: 2, attackLosses: 3 },
+					],
+				});
+				assert.deepEqual(
+					calls.map((call) => call.url),
+					['https://api.clashofclans.com/v1/leaguegroup/%238URR2QQ/1791781200?playerTag=%23YV9PYY8C']
+				);
+			});
+
+			it('should throw for previous groups', async function () {
+				const { api } = createAPI(500, { reason: 'unknownException' });
+
+				const err = await api.getLeagueGroup(group, '#YV9PYY8C').catch((err) => err);
+				assert.instanceOf(err, ClashAPIError);
+				assert.equal(err.reason, 'unknownException');
+			});
+		});
+	});
 });

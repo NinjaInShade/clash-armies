@@ -86,6 +86,150 @@ export type ClashAPIStats = {
 	lastFailure: { at: Date; message: string } | null;
 };
 
+/**
+ * Information about a single league tier.
+ */
+export type LeagueTier = {
+	/** The API's ID for the tier, e.g. 105000036 for Legend I */
+	id: number;
+	/** 0 for Unranked, up to 36 for Legend I (simpler to store and compare than the ID) */
+	tier: number;
+	/** e.g. "Legend I" */
+	name: string;
+};
+
+/**
+ * A location ranking
+ *
+ * A country, or a wider area (e.g. "Europe", "International").
+ */
+export type Location = {
+	/** e.g. 32000006 */
+	id: number;
+	/** e.g. "United Kingdom" */
+	name: string;
+	isCountry: boolean;
+};
+
+/**
+ * A player in a location's rankings.
+ */
+export type PlayerRanking = {
+	/** Player tag, e.g. #YV9PYY8C */
+	tag: string;
+	/** Position in the location's rankings, starting at 1 */
+	rank: number;
+	/** Number of trophies the user has */
+	trophies: number;
+	/** The player's current league tier */
+	leagueTier: LeagueTier;
+};
+
+/**
+ * A player's profile.
+ */
+export type Player = {
+	/** Player tag, e.g. #YV9PYY8C */
+	tag: string;
+	/** The player's current town hall level */
+	townHall: number;
+	/** The player's current league tier */
+	leagueTier: LeagueTier;
+	/** Number of trophies the player has */
+	trophies: number;
+	/** The player's clan, null when they're not in one */
+	clanTag: string | null;
+	/** The player's current weekly league group, null when they're not in one */
+	leagueGroup: LeagueGroupRef | null;
+	/**
+	 * When the league week of their current group started, null when they're not in one (e.g. in Legend I).
+	 *
+	 * Tiers only change between weeks, so {@link leagueTier} applies from this until a week after it.
+	 */
+	leagueWeekStart: Date | null;
+};
+
+/**
+ * A member of a clan.
+ */
+export type ClanMember = {
+	/** Player tag, e.g. #YV9PYY8C */
+	tag: string;
+	/** The player's current town hall level */
+	townHall: number;
+	/** The player's current league tier, null if not given */
+	leagueTier: LeagueTier | null;
+	/** Number of trophies the player has */
+	trophies: number;
+};
+
+/**
+ * Identifies a league group.
+ */
+export type LeagueGroupRef = {
+	tag: string;
+	/** Identifies the league week, being when it started (in unix seconds), e.g. 1792386000 for Monday 2026-10-19 05:00 UTC */
+	seasonId: number;
+};
+
+/**
+ * A weekly league group: the (up to) 100 players a player is ranked against.
+ */
+export type LeagueGroup = {
+	members: LeagueGroupMember[];
+};
+
+/**
+ * A player in a league group.
+ */
+export type LeagueGroupMember = {
+	/** Player tag, e.g. #YV9PYY8C */
+	tag: string;
+	/** League trophies earned this week */
+	trophies: number;
+	/** Attacks won this week */
+	attackWins: number;
+	/** Attacks lost this week */
+	attackLosses: number;
+};
+
+/**
+ * The kind of battle.
+ *
+ * Anything not recognised (e.g. a new mode after a game update) is "other".
+ */
+export type BattleType = 'legend' | 'ranked' | 'homeVillage' | 'other';
+
+/**
+ * A battle in a player's battle log, from that player's point of view.
+ */
+export type BattleLogEntry = {
+	battleType: BattleType;
+	/** Whether the player attacked, rather than defended */
+	attack: boolean;
+	/**
+	 * The other player in the battle, e.g. #YV9PYY8C.
+	 *
+	 * Null when there wasn't one (seen on ranked attacks with every stat 0, e.g. a match that was never played)
+	 */
+	opponentTag: string | null;
+	/** The other player's town hall level, null when there wasn't one (see {@link opponentTag}) */
+	opponentTownHall: number | null;
+	/**
+	 * The attacker's army, also on defenses (so the opponent's).
+	 *
+	 * Null when they didn't deploy anything
+	 */
+	armyShareCode: string | null;
+	stars: number;
+	destructionPercentage: number;
+	/** How long the attack lasted */
+	durationSeconds: number;
+	battleAt: Date;
+};
+
+const API_BASE = 'https://api.clashofclans.com/v1';
+
 const DEFAULT_LIMITS: ClashAPILimits = {
 	maxConcurrent: 2,
 	maxPerSecond: 20,
@@ -103,10 +247,148 @@ const RETRY_STATUSES = new Set([0, 429, 502, 504]);
 
 const DEFAULT_MAINTENANCE_PAUSE = MINUTE * 5;
 
+/** League tier IDs count up from this */
+const LEAGUE_TIER_ID_BASE = 105_000_000;
+
+/** The league group tag given to players not in a group */
+const NO_LEAGUE_GROUP_TAG = '#0';
+
+/** Timestamps look like `20261017T123456.000Z` (always UTC) */
+const CLASH_TIME_PATTERN = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\.(\d{3})Z$/;
+
+/**
+ * Battle types map as returned by the API to our format.
+ */
+const BATTLE_TYPES: Record<string, BattleType> = {
+	legend: 'legend',
+	ranked: 'ranked',
+	homevillage: 'homeVillage',
+};
+
 const ErrorBodySchema = z.object({
 	reason: z.string().optional(),
 	message: z.string().optional(),
 });
+
+const leagueTierSchema = z
+	.object({
+		// NOTE: max is not enforced in the off chance that more leagues are added.
+		id: z.number().int().min(LEAGUE_TIER_ID_BASE),
+		name: z.string(),
+	})
+	.transform(({ id, name }) => ({ id, tier: id - LEAGUE_TIER_ID_BASE, name })) satisfies z.ZodType<LeagueTier>;
+const leagueTierResponseSchema = z.object({ items: z.array(leagueTierSchema) });
+
+const locationSchema = z.object({
+	id: z.number().int(),
+	name: z.string(),
+	isCountry: z.boolean(),
+}) satisfies z.ZodType<Location>;
+const locationsResponseSchema = z.object({ items: z.array(locationSchema) });
+
+const playerRankingSchema = z.object({
+	tag: z.string(),
+	rank: z.number().int(),
+	trophies: z.number().int(),
+	leagueTier: leagueTierSchema,
+}) satisfies z.ZodType<PlayerRanking>;
+const playerRankingsResponseSchema = z.object({ items: z.array(playerRankingSchema) });
+
+const playerSchema = z
+	.object({
+		tag: z.string(),
+		townHallLevel: z.number().int(),
+		leagueTier: leagueTierSchema,
+		trophies: z.number().int(),
+		clan: z.object({ tag: z.string() }).optional(),
+		// "#0" or missing when not in a group (e.g. missing in Legend I, which has no groups)
+		currentLeagueGroupTag: z.string().optional(),
+		currentLeagueSeasonId: z.number().int().optional(),
+	})
+	.transform(({ tag, townHallLevel, leagueTier, trophies, clan, currentLeagueGroupTag, currentLeagueSeasonId }) => {
+		// NOTE: players not in a group (e.g. in Legend I) can still have an old season ID, so it's only used with a group
+		const leagueGroup =
+			!currentLeagueGroupTag || currentLeagueGroupTag === NO_LEAGUE_GROUP_TAG || !currentLeagueSeasonId
+				? null
+				: { tag: currentLeagueGroupTag, seasonId: currentLeagueSeasonId };
+		return {
+			tag,
+			townHall: townHallLevel,
+			leagueTier,
+			trophies,
+			clanTag: clan?.tag ?? null,
+			leagueGroup,
+			leagueWeekStart: leagueGroup ? new Date(leagueGroup.seasonId * 1000) : null,
+		};
+	}) satisfies z.ZodType<Player>;
+
+const clanMemberSchema = z
+	.object({
+		tag: z.string(),
+		townHallLevel: z.number().int(),
+		leagueTier: leagueTierSchema.optional(),
+		trophies: z.number().int(),
+	})
+	.transform((member) => ({
+		tag: member.tag,
+		townHall: member.townHallLevel,
+		leagueTier: member.leagueTier ?? null,
+		trophies: member.trophies,
+	})) satisfies z.ZodType<ClanMember>;
+const clanMembersResponseSchema = z.object({ items: z.array(clanMemberSchema) });
+
+const leagueGroupMemberSchema = z
+	.object({
+		playerTag: z.string(),
+		leagueTrophies: z.number().int(),
+		attackWinCount: z.number().int(),
+		attackLoseCount: z.number().int(),
+	})
+	.transform((member) => ({
+		tag: member.playerTag,
+		trophies: member.leagueTrophies,
+		attackWins: member.attackWinCount,
+		attackLosses: member.attackLoseCount,
+	})) satisfies z.ZodType<LeagueGroupMember>;
+const leagueGroupSchema = z.object({ members: z.array(leagueGroupMemberSchema) }) satisfies z.ZodType<LeagueGroup>;
+
+const clashTimeSchema = z.string().transform((value, ctx) => {
+	const m = value.match(CLASH_TIME_PATTERN);
+	if (!m) {
+		ctx.addIssue({ code: 'custom', message: `Invalid timestamp "${value}"` });
+		return z.NEVER;
+	}
+	const [, year, month, day, hour, minute, second, ms] = m.map(Number);
+	return new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+});
+
+const battleLogEntrySchema = z
+	.object({
+		battleType: z.string(),
+		attack: z.boolean(),
+		// Null (with a town hall of 0) when there was no opponent
+		opponentPlayerTag: z.string().nullable(),
+		// NOTE: reported one lower than the real town hall (e.g. 17 for a TH18 player)
+		opponentTownHallLevel: z.number().int(),
+		armyShareCode: z.string().nullable(),
+		stars: z.number().int().min(0).max(3),
+		destructionPercentage: z.number().min(0).max(100),
+		battleTime: z.number().int().min(0),
+		battleTimestamp: clashTimeSchema,
+	})
+	.transform((entry) => ({
+		battleType: BATTLE_TYPES[entry.battleType.toLowerCase().replaceAll('_', '')] ?? 'other',
+		attack: entry.attack,
+		opponentTag: entry.opponentPlayerTag || null,
+		opponentTownHall: entry.opponentPlayerTag ? entry.opponentTownHallLevel + 1 : null,
+		armyShareCode: entry.armyShareCode || null,
+		stars: entry.stars,
+		destructionPercentage: entry.destructionPercentage,
+		durationSeconds: entry.battleTime,
+		battleAt: entry.battleTimestamp,
+	})) satisfies z.ZodType<BattleLogEntry>;
+// Entries are validated one by one (see `getBattleLog`)
+const battleLogResponseSchema = z.object({ items: z.array(z.unknown()) });
 
 /*
  * Client for the official Clash of Clans API: https://developer.clashofclans.com
@@ -250,6 +532,106 @@ export class ClashAPI {
 			}
 			throw err;
 		}
+	}
+
+	/**
+	 * Every league tier, lowest first (Unranked to Legend I at the time of adding this).
+	 */
+	public async getLeagueTiers(): Promise<LeagueTier[]> {
+		const { items } = await this.request('/leaguetiers', leagueTierResponseSchema);
+		return items;
+	}
+
+	/**
+	 * Every location, i.e. what {@link getPlayerRankings} accepts.
+	 */
+	public async getLocations(): Promise<Location[]> {
+		const { items } = await this.request('/locations', locationsResponseSchema);
+		return items;
+	}
+
+	/**
+	 * A location's top players by trophies, highest first.
+	 *
+	 * @param locationId "global", or a location's ID (see {@link getLocations})
+	 * @param limit how many players to return
+	 */
+	public async getPlayerRankings(locationId: number | 'global', limit: number): Promise<PlayerRanking[]> {
+		const path = `/locations/${locationId}/rankings/players?limit=${limit}`;
+		const { items } = await this.request(path, playerRankingsResponseSchema);
+		return items;
+	}
+
+	/**
+	 * A player's profile.
+	 *
+	 * @param tag the player's tag, e.g. "#YV9PYY8C"
+	 *
+	 * @throws {ClashNotFoundError} if the player doesn't exist (e.g. deleted or banned)
+	 */
+	public async getPlayer(tag: string): Promise<Player> {
+		// Since a player tag starts with a `#`, it must be encoded in the URL
+		return this.request(`/players/${encodeURIComponent(tag)}`, playerSchema);
+	}
+
+	/**
+	 * A player's recent battles, oldest first.
+	 *
+	 * Up to 50, but capped per type: the last 16 ranked attacks and the last 16 defenses.
+	 *
+	 * @param tag the player's tag, e.g. #YV9PYY8C
+	 *
+	 * Entries that don't match the expected shape are dropped (and logged), so one odd entry doesn't lose the whole log.
+	 *
+	 * @throws {ClashNotFoundError} if the player doesn't exist (e.g. deleted or banned)
+	 */
+	public async getBattleLog(tag: string): Promise<BattleLogEntry[]> {
+		// Since a player tag starts with a `#`, it must be encoded in the URL
+		const path = `/players/${encodeURIComponent(tag)}/battlelog`;
+		const { items } = await this.request(path, battleLogResponseSchema);
+
+		const entries: BattleLogEntry[] = [];
+		const issues: z.core.$ZodIssue[] = [];
+		for (const item of items) {
+			const result = battleLogEntrySchema.safeParse(item);
+			if (result.success) {
+				entries.push(result.data);
+			} else {
+				issues.push(...result.error.issues);
+			}
+		}
+		if (entries.length < items.length) {
+			this.log.warn(`Dropped ${items.length - entries.length} of ${items.length} entries from "${path}" that didn't match the expected shape`, issues);
+		}
+
+		return entries;
+	}
+
+	/**
+	 * A clan's members, with their town halls and tiers (saving a profile request each).
+	 *
+	 * @param clanTag the clan's tag, e.g. #2J2YUGCCY
+	 *
+	 * @throws {ClashNotFoundError} if the clan doesn't exist
+	 */
+	public async getClanMembers(clanTag: string): Promise<ClanMember[]> {
+		// Since a clan tag starts with a `#`, it must be encoded in the URL
+		const { items } = await this.request(`/clans/${encodeURIComponent(clanTag)}/members`, clanMembersResponseSchema);
+		return items;
+	}
+
+	/**
+	 * The members of a player's current league group.
+	 *
+	 * NOTE: only works for a player's *current* group, previous groups give a 500 status.
+	 *
+	 * @param group the group, from the player's profile ({@link Player.leagueGroup})
+	 * @param playerTag a player in the group, e.g. #YV9PYY8C
+	 */
+	public async getLeagueGroup(group: LeagueGroupRef, playerTag: string): Promise<LeagueGroup> {
+		// Since tags start with a `#`, they must be encoded in the URL
+		const path = `/leaguegroup/${encodeURIComponent(group.tag)}/${group.seasonId}?playerTag=${encodeURIComponent(playerTag)}`;
+		return this.request(path, leagueGroupSchema);
 	}
 
 	/**
