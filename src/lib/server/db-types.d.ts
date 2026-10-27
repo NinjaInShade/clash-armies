@@ -13,6 +13,52 @@ export interface _Migration {
   step: number;
 }
 
+export interface ApiArchetypes {
+  armyId: Generated<number | null>;
+  customName: Generated<string | null>;
+  firstListedAt: Generated<Date | null>;
+  id: Generated<number>;
+  lastRankedAt: Generated<Date | null>;
+  signature: string;
+  status: Generated<"candidate" | "listed" | "retired">;
+  statusChangedAt: Generated<Date>;
+  townHall: number;
+}
+
+export interface ApiBattlePartitionRebuilds {
+  name: string;
+  rebuiltTime: Generated<Date>;
+}
+
+export interface ApiBattles {
+  archetypeId: Generated<number | null>;
+  attackerTag: string;
+  attackerTh: number;
+  attackerTrophies: Generated<number | null>;
+  battleAt: Date;
+  battleType: number;
+  defenderTag: string;
+  defenderTh: number;
+  destruction: number;
+  durationSec: number;
+  leagueTier: Generated<number | null>;
+  shareCode: string;
+  stars: number;
+  troopHousing: Generated<number | null>;
+}
+
+export interface ApiPlayers {
+  addedTime: Generated<Date>;
+  lastPolledAt: Generated<Date | null>;
+  leagueTier: Generated<number | null>;
+  leagueWeekStart: Generated<Date | null>;
+  profileFetchedAt: Generated<Date | null>;
+  tag: string;
+  townHall: Generated<number | null>;
+  townHallChangedAt: Generated<Date | null>;
+  trophies: Generated<number | null>;
+}
+
 export interface Armies {
   banner: string;
   createdBy: number;
@@ -239,6 +285,10 @@ export interface Users {
 
 export interface DB {
   __migration__: _Migration;
+  api_archetypes: ApiArchetypes;
+  api_battle_partition_rebuilds: ApiBattlePartitionRebuilds;
+  api_battles: ApiBattles;
+  api_players: ApiPlayers;
   armies: Armies;
   army_comments: ArmyComments;
   army_equipment: ArmyEquipment;

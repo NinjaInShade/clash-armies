@@ -5,6 +5,7 @@ import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
 import { deleteExpiredSessions } from '#server/auth/session.ts';
+import { maintainBattlePartitions, rebuildFinishedBattlePartition, BATTLE_PARTITION_REBUILD_HOUR } from '#server/clash/battlePartitions.ts';
 import { ClashAPI, type ClashAPISettings } from '#server/clash/ClashAPI.ts';
 import { waitForDatabase, type Database } from '#server/db.ts';
 import { GameData, type GameDataSettings } from '#server/game-data/GameData.ts';
@@ -68,6 +69,7 @@ export class Server {
 	public async init() {
 		await waitForDatabase(this.db);
 		await migrate(migration, this.db);
+		await this.maintainBattlePartitions();
 
 		await this.gameData.sync();
 		await this.gameData.loadData();
@@ -128,9 +130,32 @@ export class Server {
 		const start = Date.now();
 		this.log.info('Running hourly task...');
 
-		await this.purgeExpiredSessions();
-		await this.notification.purgeOldNotifications();
-		await this.army.metrics.purgeOldEvents();
+		try {
+			await this.purgeExpiredSessions();
+		} catch (err) {
+			this.log.error('Failed to purge old sessions:', err);
+		}
+		try {
+			await this.notification.purgeOldNotifications();
+		} catch (err) {
+			this.log.error('Failed to purge old notifications:', err);
+		}
+		try {
+			await this.army.metrics.purgeOldEvents();
+		} catch (err) {
+			this.log.error('Failed to purge old metric events:', err);
+		}
+
+		await this.maintainBattlePartitions();
+		if (new Date().getUTCHours() === BATTLE_PARTITION_REBUILD_HOUR) {
+			try {
+				await rebuildFinishedBattlePartition(this.db);
+			} catch (err) {
+				// Not fatal, the month just stays bigger on disk (it's retried the next day)
+				this.log.error('Failed to rebuild API battle partition:', err);
+			}
+		}
+		// TODO: prune months older than N years (e.g. 5)?
 
 		const duration = Date.now() - start;
 		this.log.info(`Finished hourly task in ${duration}ms`);
@@ -144,5 +169,16 @@ export class Server {
 
 		const duration = Date.now() - start;
 		this.log.info(`Deleted expired sessions in ${duration}ms`);
+	}
+
+	private async maintainBattlePartitions() {
+		try {
+			await maintainBattlePartitions(this.db);
+		} catch (err) {
+			// Failing here isn't fatal - new battles fall into `pmax`,
+			// which still *works* but does lose partition pruning.
+			// TODO: flag this up in the admin UI somewhere?
+			this.log.error('Failed to maintain API battle partitions:', err);
+		}
 	}
 }
