@@ -43,6 +43,13 @@ export class Server {
 
 	public clashAPI: ClashAPI;
 
+	/**
+	 * The ID of the system user, set on startup.
+	 *
+	 * See `SYSTEM_USER` for more detail.
+	 */
+	public systemUserId!: number;
+
 	private hourlyTaskJob: CronJob;
 
 	private settings: ServerSettings;
@@ -69,6 +76,9 @@ export class Server {
 	public async init() {
 		await waitForDatabase(this.db);
 		await migrate(migration, this.db);
+
+		this.systemUserId = await this.user.getSystemUserId();
+
 		await this.maintainBattlePartitions();
 
 		await this.gameData.sync();

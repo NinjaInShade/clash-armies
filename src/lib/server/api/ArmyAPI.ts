@@ -3,12 +3,14 @@ import { generateJSON, generateHTML } from '@tiptap/html';
 import { sql, type Expression } from 'kysely';
 import { parseHTML } from 'zeed-dom';
 import z from 'zod';
-import type { Army, ArmyComment, ArmyEquipment, ArmyPet, ArmyUnit } from '#models/Army.svelte.ts';
+import { ArmyModel, type Army, type ArmyComment, type ArmyEquipment, type ArmyPet, type ArmyUnit } from '#models/Army.svelte.ts';
 import { GuideModel } from '#models/Guide.svelte.ts';
 import { ArmyMetricsAPI } from '#server/api/ArmyMetricsAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import { helpers } from '#server/db.ts';
+import { logger, type Logger } from '#server/logger.ts';
 import { getExtensions } from '#shared/guideEditor.ts';
+import { SIGNATURE_VERSION } from '#shared/shareCode.ts';
 import {
 	USER_MAX_ARMIES,
 	ARMY_TAGS,
@@ -20,9 +22,15 @@ import {
 } from '#shared/utils.ts';
 import { validateArmy, numberSchema, commentSchema, parsePageParam, parseField, coerceBoolean, coerceNumber } from '#shared/validation.ts';
 
-type GetArmiesOptions = {
+export type GetArmiesOptions = {
 	/** Returns the armies with these ID's */
 	ids?: number[];
+	/**
+	 * Only fetch armies from this source, or `'any'` for no filter.
+	 *
+	 * @default 'user'
+	 */
+	source?: 'user' | 'api' | 'any';
 	/** Returns the armies made by this user */
 	username?: string;
 	/** Sort order */
@@ -133,19 +141,28 @@ const armyListQueryFieldSchemas = {
 	tags: z.array(z.enum(ARMY_TAGS)).min(1).max(ARMY_TAGS.length),
 };
 
+/** How many armies the signature backfill computes and saves at once */
+const SIGNATURE_BACKFILL_BATCH_SIZE = 500;
+
 export class ArmyAPI {
 	public metrics: ArmyMetricsAPI;
 
 	private server: Server;
+	private log: Logger;
 
 	constructor(server: Server) {
 		this.server = server;
+		this.log = logger('clash-armies:army');
 
 		this.metrics = new ArmyMetricsAPI(this.server);
 	}
 
+	/**
+	 * NOTE: must run after game data is loaded (signatures are computed from it).
+	 */
 	public async init() {
 		await this.metrics.init();
+		await this.backfillSignatures();
 	}
 
 	public async dispose() {
@@ -349,7 +366,7 @@ export class ArmyAPI {
 			.leftJoin('army_metrics as metric_ol', (join) => join.onRef('metric_ol.armyId', '=', 'a.id').on('metric_ol.name', '=', 'open-link-click'))
 			.where('a.id', 'in', pageIds)
 			.groupBy('a.id')
-			.selectAll('a')
+			.select(['a.id', 'a.source', 'a.name', 'a.townHall', 'a.banner', 'a.createdBy', 'a.createdTime', 'a.updatedTime'])
 			.select((eb) => [
 				this.armyScoreSQL({
 					votes: sql.ref('av.votes'),
@@ -415,6 +432,7 @@ export class ArmyAPI {
 	private async getArmyIds(options: GetArmiesOptions) {
 		const {
 			ids,
+			source = 'user',
 			username,
 			townHall,
 			hero,
@@ -439,6 +457,9 @@ export class ArmyAPI {
 
 		if (ids && ids.length) {
 			query = query.where('a.id', 'in', ids);
+		}
+		if (source !== 'any') {
+			query = query.where('a.source', '=', source);
 		}
 		if (username) {
 			query = query.where((eb) => eb('a.createdBy', 'in', eb.selectFrom('users as u2').where('u2.username', '=', username).select('u2.id')));
@@ -668,12 +689,14 @@ export class ArmyAPI {
 		if (!savedArmyIdsArr.length) {
 			return { armies: [], total: 0 };
 		}
-		return this.getArmies(req, { ids: savedArmyIdsArr, page, limit });
+		// Bookmarks aren't community-specific - API armies can be bookmarked too
+		return this.getArmies(req, { ids: savedArmyIdsArr, source: 'any', page, limit });
 	}
 
 	public async getArmy(req: RequestEvent, id: number, options: GetArmyOptions = {}) {
 		const { armies } = await this.getArmies(req, {
 			ids: [id],
+			source: 'any',
 			includeGuideContent: options.includeGuideContent,
 			includeFullComments: options.includeFullComments,
 		});
@@ -719,6 +742,7 @@ export class ArmyAPI {
 						townHall: model.townHall,
 						banner: model.banner,
 						createdBy: user.id,
+						signature: model.getSignature(),
 					})
 					.executeTakeFirstOrThrow();
 				const armyId = Number(insertResult.insertId);
@@ -762,6 +786,10 @@ export class ArmyAPI {
 		if (!existing) {
 			throw new Error("This army doesn't exist");
 		}
+		if (existing.source === 'api') {
+			// The listing job owns these (even admins can only rename them, and only through their archetype's custom name instead)
+			throw new Error("Live Meta armies can't be edited");
+		}
 
 		if (user.id === existing.createdBy) {
 			// allow user to edit his own army
@@ -776,7 +804,11 @@ export class ArmyAPI {
 			const armyPets = pets.map((p) => ({ id: p.id, armyId, petId: p.petId, hero: p.hero }));
 			const armyTags = tags.map((tag) => ({ armyId, tag }));
 
-			await tx.updateTable('armies').where('id', '=', armyId).set({ name: model.name, townHall: model.townHall, banner: model.banner }).execute();
+			await tx
+				.updateTable('armies')
+				.where('id', '=', armyId)
+				.set({ name: model.name, townHall: model.townHall, banner: model.banner, signature: model.getSignature() })
+				.execute();
 
 			await tx.deleteFrom('army_units').where('armyId', '=', armyId).execute();
 			if (armyUnits.length) {
@@ -809,12 +841,88 @@ export class ArmyAPI {
 		});
 	}
 
+	/**
+	 * Fills in missing army signatures and recomputes outdated ones (i.e. after a {@link SIGNATURE_VERSION} bump).
+	 */
+	private async backfillSignatures() {
+		const { db } = this.server;
+
+		const armies = await db
+			.selectFrom('armies')
+			.where((eb) => eb.or([eb('signature', 'is', null), eb('signature', 'not like', `v${SIGNATURE_VERSION}:%`)]))
+			.select(['id', 'townHall'])
+			.execute();
+		if (!armies.length) {
+			return;
+		}
+
+		const t0 = performance.now();
+		this.log.info(`Computing signatures for ${armies.length} armies...`);
+
+		let failed = 0;
+		for (let i = 0; i < armies.length; i += SIGNATURE_BACKFILL_BATCH_SIZE) {
+			const batch = armies.slice(i, i + SIGNATURE_BACKFILL_BATCH_SIZE);
+			const ids = batch.map((army) => army.id);
+
+			const [units, equipment, pets] = await Promise.all([
+				db
+					.selectFrom('army_units')
+					.where('armyId', 'in', ids)
+					.select(['armyId', 'id', 'home', 'unitId', 'amount'])
+					.$narrowType<{ home: ArmyUnit['home'] }>()
+					.execute(),
+				db.selectFrom('army_equipment').where('armyId', 'in', ids).select(['armyId', 'id', 'equipmentId']).execute(),
+				db.selectFrom('army_pets').where('armyId', 'in', ids).select(['armyId', 'id', 'hero', 'petId']).execute(),
+			]);
+
+			const unitsByArmy = Map.groupBy(units, (unit) => unit.armyId);
+			const equipmentByArmy = Map.groupBy(equipment, (eq) => eq.armyId);
+			const petsByArmy = Map.groupBy(pets, (pet) => pet.armyId);
+
+			await db.transaction().execute(async (tx) => {
+				for (const army of batch) {
+					let signature: string;
+					try {
+						const model = new ArmyModel(this.gameData, {
+							townHall: army.townHall,
+							units: unitsByArmy.get(army.id) ?? [],
+							equipment: equipmentByArmy.get(army.id) ?? [],
+							pets: petsByArmy.get(army.id) ?? [],
+						});
+						signature = model.getSignature();
+					} catch (err) {
+						// Left as is (and retried next startup), rather than failing startup over one army
+						this.log.error(`Failed computing signature for army ${army.id}:`, err);
+						failed++;
+						continue;
+					}
+
+					await tx
+						.updateTable('armies')
+						.where('id', '=', army.id)
+						// Setting `updatedTime` to itself stops `ON UPDATE NOW()`, since this isn't a user edit
+						.set({ signature, updatedTime: sql`updatedTime` })
+						.execute();
+				}
+			});
+		}
+
+		const t1 = performance.now();
+		const duration = Math.ceil(t1 - t0);
+
+		this.log.info(`Computed signatures for ${armies.length - failed} armies in ${duration}ms${failed ? ` (${failed} failed)` : ''}`);
+	}
+
 	public async deleteArmy(req: RequestEvent, armyId: number) {
 		const user = req.locals.requireAuth();
 
 		const existing = await this.server.db.selectFrom('armies').where('id', '=', armyId).selectAll().executeTakeFirst();
 		if (!existing) {
 			throw new Error("This army doesn't exist");
+		}
+		if (existing.source === 'api') {
+			// The listing job owns these, and retires them rather than deleting them
+			throw new Error("Live Meta armies can't be deleted");
 		}
 
 		if (user.id === existing.createdBy) {
@@ -849,11 +957,15 @@ export class ArmyAPI {
 					})
 					.executeTakeFirst();
 				const commentId = Number(insertResult.insertId);
-				const notification = {
-					armyId: army.id,
-					triggeringUserId: user.id,
-					commentId,
+
+				const notify = async (type: 'comment' | 'comment-reply', recipientId: number) => {
+					if (recipientId === this.server.systemUserId) {
+						// Notifications don't apply to the system user (nobody would be there to read them)
+						return;
+					}
+					await tx.insertInto('army_notifications').values({ armyId: army.id, triggeringUserId: user.id, commentId, type, recipientId }).execute();
 				};
+
 				if (comment.replyTo) {
 					const parentComment = await tx.selectFrom('army_comments').where('id', '=', comment.replyTo).selectAll().executeTakeFirst();
 					if (!parentComment) {
@@ -861,25 +973,16 @@ export class ArmyAPI {
 					}
 					if (parentComment.createdBy !== user.id) {
 						// Notify the person to which this comment is replying to (but not if replying to yourself)
-						await tx
-							.insertInto('army_notifications')
-							.values({ ...notification, type: 'comment-reply', recipientId: parentComment.createdBy })
-							.execute();
+						await notify('comment-reply', parentComment.createdBy);
 					}
 					if (parentComment.createdBy !== army.createdBy && user.id !== army.createdBy) {
 						// Notify the army creator someone commented if the reply wasn't already to the creator
-						await tx
-							.insertInto('army_notifications')
-							.values({ ...notification, type: 'comment', recipientId: army.createdBy })
-							.execute();
+						await notify('comment', army.createdBy);
 					}
 				} else {
 					if (user.id !== army.createdBy) {
 						// Notify the army creator someone commented
-						await tx
-							.insertInto('army_notifications')
-							.values({ ...notification, type: 'comment', recipientId: army.createdBy })
-							.execute();
+						await notify('comment', army.createdBy);
 					}
 				}
 				return commentId;

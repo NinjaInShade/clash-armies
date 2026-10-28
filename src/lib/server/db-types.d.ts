@@ -65,6 +65,8 @@ export interface Armies {
   createdTime: Generated<Date | null>;
   id: Generated<number>;
   name: string;
+  signature: Generated<string | null>;
+  source: Generated<"api" | "user">;
   townHall: number;
   updatedTime: Generated<Date | null>;
 }

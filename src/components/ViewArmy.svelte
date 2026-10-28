@@ -71,7 +71,7 @@
 			<ArmyTags {model} tagStyle="padding: 6px" />
 		</div>
 		<div class="right">
-			{#if app.user && (app.user.id === model.createdBy || app.user.hasRoles('admin'))}
+			{#if app.user && model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin'))}
 				<Button asLink href="/armies/edit/{model.id}">Edit</Button>
 			{/if}
 		</div>

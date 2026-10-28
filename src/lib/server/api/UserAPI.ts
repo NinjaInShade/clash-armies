@@ -14,6 +14,29 @@ type GetUsersOptions = {
 	ids?: number[];
 };
 
+/**
+ * The user who owns every live meta army.
+ *
+ * It can't be logged into, its username is reserved (see {@link SYSTEM_USERNAME_PREFIX}), and its profile doesn't exist.
+ */
+export const SYSTEM_USER = {
+	// NOTE: Google IDs are numeric so can never accidentally clash with anyone
+	googleId: 'system:api',
+	username: 'system:api-battles',
+} as const;
+
+/**
+ * Usernames starting with this are reserved for system users like {@link SYSTEM_USER}.
+ */
+export const SYSTEM_USERNAME_PREFIX = 'system:';
+
+/**
+ * Whether a username belongs to a system user (see {@link SYSTEM_USERNAME_PREFIX}).
+ */
+export function isSystemUsername(username: string) {
+	return username.toLowerCase().startsWith(SYSTEM_USERNAME_PREFIX);
+}
+
 export class UserAPI {
 	private server: Server;
 
@@ -27,6 +50,17 @@ export class UserAPI {
 
 	public async dispose() {
 		//
+	}
+
+	/**
+	 * The ID of the {@link SYSTEM_USER}.
+	 */
+	public async getSystemUserId() {
+		const row = await this.server.db.selectFrom('users').where('googleId', '=', SYSTEM_USER.googleId).select('id').executeTakeFirst();
+		if (!row) {
+			throw new Error('Missing system user');
+		}
+		return row.id;
 	}
 
 	public async getUsers(req: RequestEvent, options: GetUsersOptions = {}) {
@@ -87,6 +121,10 @@ export class UserAPI {
 
 		const user = userSchema.parse(data);
 		const { username, playerTag } = user;
+
+		if (isSystemUsername(username)) {
+			throw new Error('This username is reserved');
+		}
 
 		const usernameRe = /^[a-zA-Z0-9_-]+$/;
 		const validUsername = usernameRe.test(username);

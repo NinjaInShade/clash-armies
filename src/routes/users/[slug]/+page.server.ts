@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import z from 'zod';
+import { isSystemUsername } from '#server/api/UserAPI.ts';
 import { ARMIES_PAGE_SIZE } from '#shared/utils.ts';
 import { parsePageParam } from '#shared/validation.ts';
 import type { PageServerLoad } from './$types';
@@ -7,6 +8,10 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async (req) => {
 	req.depends('ca:savedArmies');
 	const username = z.string().parse(req.params.slug);
+	if (isSystemUsername(username)) {
+		// System users (e.g. the owner of every live meta army) have no profile of their own
+		return error(404, `Could not find user "${username}"`);
+	}
 	const page = parsePageParam(req.url.searchParams.get('page'));
 	const savedPage = parsePageParam(req.url.searchParams.get('savedPage'));
 

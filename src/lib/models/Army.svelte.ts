@@ -1,4 +1,5 @@
 import type { Unit, StaticGameData, Pet, Equipment } from '#shared/gameData.ts';
+import { signature } from '#shared/shareCode.ts';
 import { BANNERS } from '#shared/utils.ts';
 import type { UnitHome, Banner } from '#types';
 import { CommentModel } from './Comment.svelte';
@@ -9,6 +10,10 @@ import { UnitModel } from './Unit.svelte';
 
 export type Army = {
 	id: number;
+	/**
+	 * Whether this is a community army (`user`) or a generated live meta army (`api`).
+	 */
+	source: 'user' | 'api';
 	score: number;
 	pageViews: number;
 	openLinkClicks: number;
@@ -96,6 +101,7 @@ export class ArmyModel {
 	 * May be undefined if not saved yet.
 	 */
 	public id?: number;
+	public source: Army['source'] = 'user';
 	public username?: string;
 	public createdBy?: number;
 	public createdTime?: Date;
@@ -130,6 +136,9 @@ export class ArmyModel {
 		// Of course you could duplicate defaults again in constructor but that may just be confusing?
 
 		this.id = data?.id;
+		if (data?.source) {
+			this.source = data.source;
+		}
 		this.username = data?.username;
 		this.createdBy = data?.createdBy;
 		this.createdTime = data?.createdTime;
@@ -322,6 +331,18 @@ export class ArmyModel {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * This army's signature (its identity) - see {@link signature}.
+	 */
+	public getSignature() {
+		const units = this.units.map((unit) => ({
+			info: unit.info,
+			amount: unit.amount,
+			housingSpace: UnitModel.getHousingSpace(unit.info, unit.home, this.townHall, this.gameData),
+		}));
+		return signature({ units }, this.thData);
 	}
 
 	public getStats() {

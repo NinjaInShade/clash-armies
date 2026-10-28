@@ -130,7 +130,7 @@
 					</button>
 				</li>
 
-				{#if app.user.id === model.createdBy || app.user.hasRoles('admin')}
+				{#if model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin'))}
 					<li>
 						<a href="/armies/edit/{model.id}">
 							<svg viewBox="0 0 16 17" xmlns="http://www.w3.org/2000/svg">

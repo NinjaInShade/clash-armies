@@ -10,6 +10,9 @@ export const load: PageServerLoad = async (req) => {
 	if (!army) {
 		return error(404);
 	}
+	if (army.source === 'api') {
+		return error(403, "Live Meta armies can't be edited");
+	}
 
 	return { army };
 };

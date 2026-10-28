@@ -12,20 +12,21 @@ export type FetchCall = { url: string; init?: RequestInit; startedAt: number };
 /** A response to give from a {@link mockFetch} stub, or an `Error` to throw (e.g. a network error) */
 export type MockResponse = Response | Error;
 
+// NOTE: IDs are clear of rows made by migrations (e.g. the system user, see `SYSTEM_USER`)
 export const USER: SessionUser = {
-	id: 1,
+	id: 101,
 	username: 'test',
 	roles: ['user'],
 	playerTag: null,
 };
 export const USER_2: SessionUser = {
-	id: 2,
+	id: 102,
 	username: 'test-2',
 	roles: ['user'],
 	playerTag: null,
 };
 export const USER_ADMIN: SessionUser = {
-	id: 3,
+	id: 103,
 	username: 'admin-test',
 	roles: ['user', 'admin'],
 	playerTag: null,

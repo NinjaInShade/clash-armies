@@ -224,7 +224,7 @@ export class SitemapAPI {
 	}
 
 	/**
-	 * Profile pages, for users who have created at least one army.
+	 * Profile pages, for users who have created at least one community army (so never the system user, see `SYSTEM_USER`).
 	 *
 	 * NOTE: these URLs are keyed on the username, which users can change, and nothing redirects the
 	 * old one - renames will therefore 404 URLs that have already been indexed. TODO: improve this.
@@ -233,6 +233,7 @@ export class SitemapAPI {
 		const profiles = await this.server.db
 			.selectFrom('users as u')
 			.innerJoin('armies as a', 'a.createdBy', 'u.id')
+			.where('a.source', '=', 'user')
 			.groupBy('u.id')
 			.select((eb) => ['u.username', eb.fn.max('a.updatedTime').as('lastmod')])
 			.orderBy('u.id')

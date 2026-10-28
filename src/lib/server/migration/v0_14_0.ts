@@ -108,4 +108,20 @@ export default function migration(runStep: MigrationFn) {
             rebuiltTime TIMESTAMP NOT NULL DEFAULT NOW()
         )
     `);
+    // 5) Prepare `armies` for system generated armies derived from ranked API battles
+    runStep(83, `
+        ALTER TABLE armies
+            -- Who made the army: 'user' (community armies) or 'api' (system generated armies made from ranked API battles)
+            -- Community listings only ever show 'user' armies, live meta listings only ever show 'api' armies
+            ADD COLUMN source ENUM('user', 'api') NOT NULL DEFAULT 'user' AFTER id,
+            -- The army's identity - see signature() for more detail
+            -- Will allow us to match community armies to API ones, which could be useful
+            -- Filled on save, and backfilled on startup for existing, which also recomputes it when the signature version changes
+            ADD COLUMN signature VARCHAR(100) NULL AFTER townHall,
+            ADD INDEX idx_armies_signature (signature)
+    `);
+    // 6) The system user, which owns live meta armies - see `SYSTEM_USER` in `UserAPI.ts` for more detail
+    runStep(84, `
+        INSERT INTO users (googleId, username) VALUES ('system:api', 'system:api-battles')
+    `);
 }

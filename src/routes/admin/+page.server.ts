@@ -55,10 +55,13 @@ async function getAppStats(server: Server) {
 	const [usersResult, armiesResult, commentsResult, armiesByTHResult] = await Promise.all([
 		server.db
 			.selectFrom('users')
+			.where('id', '!=', server.systemUserId) // Not a real user
 			.select((eb) => eb.fn.countAll().as('count'))
 			.execute(),
+		// Community armies only (API armies live on the live meta tab)
 		server.db
 			.selectFrom('armies')
+			.where('source', '=', 'user')
 			.select((eb) => eb.fn.countAll().as('count'))
 			.execute(),
 		server.db
@@ -67,6 +70,7 @@ async function getAppStats(server: Server) {
 			.execute(),
 		server.db
 			.selectFrom('armies')
+			.where('source', '=', 'user')
 			.select((eb) => ['townHall', eb.fn.countAll().as('count')])
 			.groupBy('townHall')
 			.orderBy('townHall', 'asc')
