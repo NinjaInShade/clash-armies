@@ -29,7 +29,27 @@ export const SECOND = 1000;
 export const MINUTE = SECOND * 60;
 export const HOUR = MINUTE * 60;
 export const DAY = HOUR * 24;
+export const WEEK = DAY * 7;
 export const YEAR = DAY * 365;
+
+/**
+ * Formats a duration for display, in its largest whole unit (rounded up).
+ *
+ * Currently only supports minutes, seconds, and milliseconds.
+ *
+ * @example "3m"
+ * @example "12s"
+ * @example "250ms"
+ */
+export function formatDuration(ms: number) {
+	if (ms >= MINUTE) {
+		return `${Math.ceil(ms / MINUTE)}m`;
+	} else if (ms >= SECOND) {
+		return `${Math.ceil(ms / SECOND)}s`;
+	} else {
+		return `${Math.ceil(ms)}ms`;
+	}
+}
 
 /**
  * Should match banner file names (without extension) in lib/assets/banners/*
@@ -117,6 +137,20 @@ export const ARMIES_PAGE_SIZE = 20;
 export const PAGE_VIEW_METRIC = 'page-view';
 export const COPY_LINK_CLICK_METRIC = 'copy-link-click';
 export const OPEN_LINK_CLICK_METRIC = 'open-link-click';
+
+/**
+ * How many players a town hall tracks, from the battle collector's `townHallQuotas`.
+ *
+ * A town hall newer than every town hall with a quota takes the newest quota (e.g. a new town hall before its quota is set).
+ */
+export function townHallQuota(quotas: Record<number, number>, townHall: number) {
+	const own = quotas[townHall];
+	if (own !== undefined) {
+		return own;
+	}
+	const newest = Math.max(...Object.keys(quotas).map(Number));
+	return townHall > newest ? (quotas[newest] ?? 0) : 0;
+}
 
 /**
  * Encode a unit name for clean use in the browser URL.

@@ -273,8 +273,11 @@ describe('Clash API', function () {
 			const paused = await api.request('/test', testSchema).catch((err) => err);
 			assert.instanceOf(paused, ClashMaintenanceError);
 			assert.lengthOf(calls, 1);
+			assert.isAbove(api.maintenanceRemaining, 0);
+			assert.isAtMost(api.maintenanceRemaining, 30);
 
 			await setTimeout(40);
+			assert.equal(api.maintenanceRemaining, 0);
 			const data = await api.request('/test', testSchema);
 			assert.deepEqual(data, { name: 'test' });
 			assert.lengthOf(calls, 2);

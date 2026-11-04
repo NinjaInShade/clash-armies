@@ -635,10 +635,24 @@ export class ClashAPI {
 	}
 
 	/**
+	 * Whether a token is set, without which every request fails.
+	 */
+	public get hasToken() {
+		return Boolean(this.token);
+	}
+
+	/**
 	 * Statistics for requests made - see {@link ClashAPIStats}.
 	 */
 	public get stats(): ClashAPIStats {
 		return structuredClone(this._stats);
+	}
+
+	/**
+	 * How long until requests are sent again after a maintenance response (see {@link ClashAPISettings.maintenancePause}), 0 if they would be now.
+	 */
+	public get maintenanceRemaining() {
+		return Math.max(0, this.maintenanceUntil - performance.now());
 	}
 
 	/**
@@ -724,6 +738,17 @@ export class ClashPausedError extends ClashAPIError {
 	constructor(message: string) {
 		super(message, 0);
 	}
+}
+
+/**
+ * Whether a request failed because of what was requested (e.g. a deleted player, or a response that didn't match the schema),
+ * rather than the API as a whole (e.g. maintenance, rate limits, a bad token, or it being unreachable).
+ *
+ * Retrying a target error won't help, but other requests should still work.
+ */
+export function isTargetError(err: unknown): err is ClashAPIError {
+	// NOTE: a response that doesn't match the schema is a 200
+	return err instanceof ClashAPIError && (err.status === 200 || err.status === 400 || err.status === 404);
 }
 
 /**

@@ -5,6 +5,7 @@ import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
 import { deleteExpiredSessions } from '#server/auth/session.ts';
+import { BattleCollector, type BattleCollectorSettings } from '#server/clash/BattleCollector.ts';
 import { maintainBattlePartitions, rebuildFinishedBattlePartition, BATTLE_PARTITION_REBUILD_HOUR } from '#server/clash/battlePartitions.ts';
 import { ClashAPI, type ClashAPISettings } from '#server/clash/ClashAPI.ts';
 import { waitForDatabase, type Database } from '#server/db.ts';
@@ -19,6 +20,7 @@ import { migrate } from '#server/migration/migrator.ts';
 type ServerSettings = {
 	gameData?: GameDataSettings;
 	clash?: ClashAPISettings;
+	battleCollector?: BattleCollectorSettings;
 };
 
 type GetSafeRedirectOptions = {
@@ -42,6 +44,8 @@ export class Server {
 	public gameData: GameData;
 
 	public clashAPI: ClashAPI;
+
+	public battleCollector: BattleCollector;
 
 	/**
 	 * The ID of the system user, set on startup.
@@ -68,6 +72,8 @@ export class Server {
 
 		this.clashAPI = new ClashAPI(this.settings.clash);
 
+		this.battleCollector = new BattleCollector(this, this.settings.battleCollector);
+
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();
 		});
@@ -92,6 +98,8 @@ export class Server {
 		await this.notification.init();
 
 		await this.sitemap.init();
+
+		this.battleCollector.start();
 	}
 
 	public async dispose(reason?: string) {
@@ -102,7 +110,7 @@ export class Server {
 		await this.user.dispose();
 		await this.army.dispose();
 
-		await this.clashAPI.dispose();
+		await Promise.all([this.battleCollector.dispose(), this.clashAPI.dispose()]);
 
 		this.hourlyTaskJob.stop();
 		await this.db.destroy();
