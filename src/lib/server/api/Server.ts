@@ -1,6 +1,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { CronJob } from 'cron';
 import { ArmyAPI } from '#server/api/ArmyAPI.ts';
+import { LiveMetaAPI } from '#server/api/LiveMetaAPI.ts';
 import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
@@ -46,6 +47,7 @@ export class Server {
 	public clashAPI: ClashAPI;
 
 	public battleCollector: BattleCollector;
+	public liveMeta: LiveMetaAPI;
 
 	/**
 	 * The ID of the system user, set on startup.
@@ -73,6 +75,7 @@ export class Server {
 		this.clashAPI = new ClashAPI(this.settings.clash);
 
 		this.battleCollector = new BattleCollector(this, this.settings.battleCollector);
+		this.liveMeta = new LiveMetaAPI(this);
 
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();

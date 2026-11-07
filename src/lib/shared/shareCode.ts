@@ -374,10 +374,46 @@ export function troopHousing(units: ResolvedUnit[]) {
 }
 
 /**
+ * Default name of an army made from API battles - its core troops, then "with" its support troops (see {@link signature}), each most housing first.
+ *
+ * Every core troop is named, so armies of a town hall (one per set of core troops) never share a name.
+ * Support troops are named while there are fewer than 3 troops named.
+ *
+ * NOTE: null when there are no such troops (e.g. a heroes-only army). Should be fairly rare.
+ *
+ * @example "Thrower with Ruin Witch + Healer"
+ */
+export function apiArmyName(units: ResolvedUnit[], troopCapacity: number): string | null {
+	// Clash IDs are only unique per type
+	const names = new Map(units.filter((u) => u.info.type === 'Troop').map((u) => [u.info.clashId, u.info.name]));
+	const housing = new Map(majorHousing(units, 'Troop', SUPPORT_TROOP_PERCENT, troopCapacity).map((h) => [h.key, h.amount]));
+	const byHousing = (clashIds: number[]) => clashIds.toSorted((a, b) => housing.get(b)! - housing.get(a)! || a - b);
+
+	const core = byHousing(coreTroops({ units }, { troopCapacity }));
+	if (!core.length) {
+		return null;
+	}
+	const support = byHousing(supportTroops({ units }, { troopCapacity })).slice(0, Math.max(0, 3 - core.length));
+
+	const name = core.map((clashId) => names.get(clashId)).join(' + ');
+	return support.length ? `${name} with ${support.map((clashId) => names.get(clashId)).join(' + ')}` : name;
+}
+
+/**
  * Returns a list of sorted clash IDs (for units of the given type) taking at least
  * `percent` of that type's total housing space, or of `capacity` when that's more.
  */
 function majorUnits(units: ResolvedUnit[], type: Unit['type'], percent: number, capacity = 0) {
+	return majorHousing(units, type, percent, capacity)
+		.map((h) => h.key)
+		.toSorted((a, b) => a - b);
+}
+
+/**
+ * Housing space per clash ID (`key`), for units of the given type taking at least
+ * `percent` of that type's total housing space, or of `capacity` when that's more.
+ */
+function majorHousing(units: ResolvedUnit[], type: Unit['type'], percent: number, capacity = 0) {
 	const housing = mergeAmounts(
 		units.filter((u) => u.info.type === type),
 		(u) => u.info.clashId,
@@ -387,15 +423,12 @@ function majorUnits(units: ResolvedUnit[], type: Unit['type'], percent: number, 
 		return sum + h.amount;
 	}, 0);
 	const total = Math.max(used, capacity);
-	return housing
-		.filter((h) => {
-			if (h.amount <= 0) {
-				return false;
-			}
-			return h.amount * 100 >= total * percent;
-		})
-		.map((h) => h.key)
-		.toSorted((a, b) => a - b);
+	return housing.filter((h) => {
+		if (h.amount <= 0) {
+			return false;
+		}
+		return h.amount * 100 >= total * percent;
+	});
 }
 
 /**

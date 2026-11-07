@@ -4,7 +4,7 @@ import { parseLink } from '#client/importArmy.ts';
 import { Server } from '#server/api/Server.ts';
 import { db } from '#server/db.ts';
 import type { StaticGameData } from '#shared/gameData.ts';
-import { parseShareCode, resolveShareCode, canonicaliseShareCode, analyseShareCode, signature, supportTroops } from '#shared/shareCode.ts';
+import { parseShareCode, resolveShareCode, canonicaliseShareCode, analyseShareCode, signature, supportTroops, apiArmyName } from '#shared/shareCode.ts';
 import { assert } from '../testutil';
 
 let gameData: StaticGameData;
@@ -294,6 +294,42 @@ describe('Signature', function () {
 		const squad = gameData.index.troops.byName('P.E.K.K.A Titan Squad')!;
 		assert.strictEqual(analyseShareCode(`u2x${squad.clashId}`, 18, gameData).troopHousing, 92);
 		assert.strictEqual(analyseShareCode(`u2x${squad.clashId}`, 19, gameData).troopHousing, 88);
+	});
+});
+
+describe('API army name', function () {
+	function nameOf(code: string, troopCapacity = gameData.index.townHalls.byLevel(18)!.troopCapacity) {
+		const resolved = resolveOrFail(code);
+		return apiArmyName(resolved.units, troopCapacity);
+	}
+
+	it('should name an army by its core troops, then "with" its support troops, most housing first', function () {
+		// Super Bowler 150 (core), Healer 70 (support), Valkyrie 24 (under 10%), Rage and Totem (spells)
+		const armyName = nameOf('h0-1-2-7u5x7-5x80-3x12s4x2-1x120');
+		assert.equal(armyName, 'Super Bowler with Healer');
+	});
+
+	it('should name support troops up to 3 troops, breaking housing ties by clash ID', function () {
+		// P.E.K.K.A 50 (core), Barbarian 15, Giant 15, Archer 14 (support, of a made up capacity of 94)
+		const armyName = nameOf('u2x9-3x3-15x0-14x1', 94);
+		assert.equal(armyName, 'P.E.K.K.A with Barbarian + Giant');
+	});
+
+	it('should name every core troop, even over 3', function () {
+		// 25 each of P.E.K.K.A, Giant, Barbarian and Archer (all core, of a made up capacity of 100)
+		const armyName = nameOf('u1x9-5x3-25x0-25x1', 100);
+		assert.equal(armyName, 'Barbarian + Archer + Giant + P.E.K.K.A');
+	});
+
+	it('should name armies of the same troops apart by their core troops', function () {
+		// P.E.K.K.A 50, and Giant 20 (support) or 30 (core), of a made up capacity of 100
+		assert.equal(nameOf('u2x9-4x3', 100), 'P.E.K.K.A with Giant');
+		assert.equal(nameOf('u2x9-6x3', 100), 'P.E.K.K.A + Giant');
+	});
+
+	it('should leave out the clan castle and sieges', function () {
+		const armyName = nameOf('h0i3x13-1x135u10x9-1x135');
+		assert.equal(armyName, 'P.E.K.K.A');
 	});
 });
 
