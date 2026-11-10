@@ -403,7 +403,7 @@ export function apiArmyName(units: ResolvedUnit[], troopCapacity: number): strin
  * Returns a list of sorted clash IDs (for units of the given type) taking at least
  * `percent` of that type's total housing space, or of `capacity` when that's more.
  */
-function majorUnits(units: ResolvedUnit[], type: Unit['type'], percent: number, capacity = 0) {
+export function majorUnits(units: ResolvedUnit[], type: Unit['type'], percent: number, capacity = 0) {
 	return majorHousing(units, type, percent, capacity)
 		.map((h) => h.key)
 		.toSorted((a, b) => a - b);

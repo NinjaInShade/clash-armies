@@ -31,33 +31,7 @@ export function parseLink(fullLink: string, gameData: StaticGameData) {
 		throw new Error(`Import link has unknown IDs: ${ids}`);
 	}
 
-	const model = new ArmyModel(gameData);
-
-	for (const hero of army.heroes) {
-		const heroName = hero.info.name;
-		if (hero.pet) {
-			model.addPet(hero.pet, heroName);
-		}
-		for (const eq of hero.equipment) {
-			if (eq.hero !== heroName) {
-				throw new Error(`Hero mismatch "${eq.hero}" and "${heroName}"`);
-			}
-			model.addEquipment(eq);
-		}
-	}
-	for (const unit of army.ccUnits) {
-		model.addUnit(unit.info, 'clanCastle', unit.amount);
-	}
-	for (const unit of army.units) {
-		model.addUnit(unit.info, 'armyCamp', unit.amount);
-	}
-
-	// TODO: support multiple CCs in armies
-	const firstSiege = model.units.find((u) => u.info.type === 'Siege');
-	if (firstSiege) {
-		model.units = model.units.filter((u) => u.info.type !== 'Siege' || u === firstSiege);
-		firstSiege.amount = 1;
-	}
+	const model = ArmyModel.fromResolvedShareCode(army, gameData);
 
 	// Ensure imported data is valid
 	const modelData = model.getSaveData();

@@ -1,5 +1,5 @@
 import type { Unit, StaticGameData, Pet, Equipment } from '#shared/gameData.ts';
-import { signature } from '#shared/shareCode.ts';
+import { signature, type ResolvedShareCode } from '#shared/shareCode.ts';
 import { BANNERS } from '#shared/utils.ts';
 import type { UnitHome, Banner } from '#types';
 import { CommentModel } from './Comment.svelte';
@@ -379,6 +379,41 @@ export class ArmyModel {
 		if (airRatio > 0.6) return 'Air';
 		if (airRatio < 0.4) return 'Ground';
 		return 'Hybrid';
+	}
+
+	/**
+	 * Builds an (unvalidated) army from a resolved share code (e.g. an imported army link or an API battle).
+	 */
+	public static fromResolvedShareCode(army: ResolvedShareCode, gameData: StaticGameData) {
+		const model = new ArmyModel(gameData);
+
+		for (const hero of army.heroes) {
+			const heroName = hero.info.name;
+			if (hero.pet) {
+				model.addPet(hero.pet, heroName);
+			}
+			for (const eq of hero.equipment) {
+				if (eq.hero !== heroName) {
+					throw new Error(`Hero mismatch "${eq.hero}" and "${heroName}"`);
+				}
+				model.addEquipment(eq);
+			}
+		}
+		for (const unit of army.ccUnits) {
+			model.addUnit(unit.info, 'clanCastle', unit.amount);
+		}
+		for (const unit of army.units) {
+			model.addUnit(unit.info, 'armyCamp', unit.amount);
+		}
+
+		// TODO: support multiple CCs in armies
+		const firstSiege = model.units.find((u) => u.info.type === 'Siege');
+		if (firstSiege) {
+			model.units = model.units.filter((u) => u.info.type !== 'Siege' || u === firstSiege);
+			firstSiege.amount = 1;
+		}
+
+		return model;
 	}
 
 	public static getMaxHeroLevel(hero: string, townHall: number, gameData: StaticGameData) {

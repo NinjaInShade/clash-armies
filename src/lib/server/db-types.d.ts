@@ -25,6 +25,21 @@ export interface ApiArchetypes {
   townHall: number;
 }
 
+export interface ApiArchetypeScores {
+  archetypeId: number;
+  avgDestruction: number;
+  avgDurationSec: number;
+  battles: number;
+  players: number;
+  rank: Generated<number | null>;
+  sameThBattles: number;
+  sameThThreeStars: number;
+  score: number;
+  scoredAt: Date;
+  threeStars: number;
+  townHall: number;
+}
+
 export interface ApiBattlePartitionRebuilds {
   name: string;
   rebuiltTime: Generated<Date>;
@@ -287,6 +302,7 @@ export interface Users {
 
 export interface DB {
   __migration__: _Migration;
+  api_archetype_scores: ApiArchetypeScores;
   api_archetypes: ApiArchetypes;
   api_battle_partition_rebuilds: ApiBattlePartitionRebuilds;
   api_battles: ApiBattles;

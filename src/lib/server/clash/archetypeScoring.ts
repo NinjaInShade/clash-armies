@@ -9,16 +9,14 @@ export type LiveMetaConfig = {
 	windowDays: number;
 	/** Lowest league tier of the attacker, by town hall, for a battle to count. Town halls without one count every battle, unknown tiers included */
 	proTierFloors: Record<number, number>;
-	/** Battles an archetype needs to be eligible */
-	minBattles: number;
+	/** Battles deploying nearly every troop (see `hasNearFullTroops`) an archetype needs to be eligible, so it isn't made of quick wins or failed attacks */
+	minNearFullTroopBattles: number;
 	/** Distinct players an archetype needs to be eligible, i.e. its sample size (see {@link scoreArchetypes}) */
 	minPlayers: number;
 	/** Battles counted per player and archetype (their most recent), so a few players using an army a lot don't decide its rate */
 	maxBattlesPerPlayer: number;
 	/** Armies shown per town hall. A page of an army list by default, so a town hall's meta page has no pagination, while lists across town halls do */
 	maxListSize: number;
-	/** Listed armies ranked within this stay listed, a margin past {@link maxListSize} so those around the last listed rank aren't retired and listed again every few days */
-	keepRank: number;
 	/** Days a listed army can go without ranking within {@link keepRank} before it's retired (its `armies` row is kept, for if it returns) */
 	retireDays: number;
 	/** Share of a choice's battles an option needs to be recommended (0 to 1), so a rarely used one can't win on luck */
@@ -32,16 +30,18 @@ export type LiveMetaConfig = {
 export const DEFAULT_API_ARMY_CONFIG: LiveMetaConfig = {
 	windowDays: 30,
 	proTierFloors: { 19: LEGEND_I_TIER, 18: 33, 17: 31 },
-	minBattles: 60,
+	minNearFullTroopBattles: 20,
 	minPlayers: 30,
 	maxBattlesPerPlayer: 10,
 	maxListSize: ARMIES_PAGE_SIZE,
-	keepRank: 60,
 	retireDays: 7,
 	minChoiceShare: 0.1,
 	minStatBattles: 20,
 	minStatPlayers: 10,
 };
+
+/** See {@link keepRank} */
+const KEEP_RANK_MARGIN_PERCENT = 20;
 
 /**
  * Battle totals of an archetype, over the battles that count, i.e. the window's pro battles,
@@ -62,6 +62,8 @@ export type ArchetypeAggregateRow = {
 	players: number;
 	/** Sum of each player's 3-star rate (0-1), so divided by `players` it's the average player's 3-star rate */
 	playerThreeStarRateSum: number;
+	/** See `hasNearFullTroops` */
+	nearFullTroopBattles: number;
 };
 
 /**
@@ -80,6 +82,8 @@ export type ArchetypeScore = {
 	sameThBattles: number;
 	sameThThreeStars: number;
 	players: number;
+	/** Not stored */
+	nearFullTroopBattles: number;
 	/** 0-100 */
 	avgDestruction: number;
 	avgDurationSec: number;
@@ -104,7 +108,7 @@ export function wilsonLowerBound(successes: number, total: number, z = 1.96) {
 /**
  * Scores and ranks archetypes from their battle totals (see `LiveMetaAPI.getArchetypeAggregates`).
  *
- * - eligible with at least `minPlayers` players and `minBattles` battles
+ * - eligible with at least `minPlayers` players and `minNearFullTroopBattles` battles deploying nearly every troop
  * - its score is the {@link wilsonLowerBound} of the average player's 3-star rate, i.e. the rate we're 95% confident it at least
  *   achieves. Over players rather than battles, as a player's battles reflect that player's skill, so aren't independent
  * - ties are broken by average destruction, then by battles
@@ -128,6 +132,7 @@ export function scoreArchetypes(rows: ArchetypeAggregateRow[], config: LiveMetaC
 			sameThBattles: row.sameThBattles,
 			sameThThreeStars: row.sameThThreeStars,
 			players: row.players,
+			nearFullTroopBattles: row.nearFullTroopBattles,
 			avgDestruction: row.destructionSum / row.battles,
 			avgDurationSec: row.durationSum / row.battles,
 		});
@@ -135,7 +140,7 @@ export function scoreArchetypes(rows: ArchetypeAggregateRow[], config: LiveMetaC
 	}
 
 	const isEligible = (archetype: ArchetypeScore) => {
-		return archetype.battles >= config.minBattles && archetype.players >= config.minPlayers;
+		return archetype.nearFullTroopBattles >= config.minNearFullTroopBattles && archetype.players >= config.minPlayers;
 	};
 
 	const compareArchetypes = (a: ArchetypeScore, b: ArchetypeScore) => {
@@ -154,4 +159,12 @@ export function scoreArchetypes(rows: ArchetypeAggregateRow[], config: LiveMetaC
 	}
 
 	return byTownHall;
+}
+
+/**
+ * Listed armies ranked within this stay listed, a margin past `maxListSize` so that armies
+ * around the last listed rank aren't retired and listed again every few days.
+ */
+export function keepRank(maxListSize: number) {
+	return maxListSize + Math.ceil((maxListSize * KEEP_RANK_MARGIN_PERCENT) / 100);
 }

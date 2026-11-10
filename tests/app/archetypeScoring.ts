@@ -6,14 +6,29 @@ import { analyseShareCode } from '#shared/shareCode.ts';
 import { DAY, MINUTE } from '#shared/utils.ts';
 import { assert } from '../testutil';
 
-/** `playerRate` is the average player's 3-star rate, by default the same as over every battle */
-type Battles = { battles: number; threeStars: number; players: number; playerRate?: number; destruction?: number; townHall?: number };
+/**
+ * `playerRate` is the average player's 3-star rate, by default the same as over every battle.
+ *
+ * `nearFullTroopBattles` is by default every battle.
+ */
+type Battles = {
+	battles: number;
+	threeStars: number;
+	players: number;
+	playerRate?: number;
+	destruction?: number;
+	townHall?: number;
+	nearFullTroopBattles?: number;
+};
 
-const CONFIG: LiveMetaConfig = { ...DEFAULT_API_ARMY_CONFIG, proTierFloors: { 18: 36 }, minBattles: 30, minPlayers: 10 };
+// A real, complete TH18 army
+const FULL_ARMY = 'h0p9e14_32-1p16e16_48-2p7e19_4-7p4e52_60i2x5-3x58d1x53-1x70u3x12-5x7-2x58-5x80-1x135-1x97-1x109-1x5-3x28-3x1s2x109-1x120-2x2-1x35-1x98-1x5';
+
+const CONFIG: LiveMetaConfig = { ...DEFAULT_API_ARMY_CONFIG, proTierFloors: { 18: 36 }, minPlayers: 10 };
 
 function archetypeRow(
 	archetypeId: number,
-	{ battles, threeStars, players, playerRate = threeStars / battles, destruction = 90, townHall = 18 }: Battles
+	{ battles, threeStars, players, playerRate = threeStars / battles, destruction = 90, townHall = 18, nearFullTroopBattles = battles }: Battles
 ): ArchetypeAggregateRow {
 	return {
 		archetypeId,
@@ -26,6 +41,7 @@ function archetypeRow(
 		durationSum: 150 * battles,
 		players,
 		playerThreeStarRateSum: playerRate * players,
+		nearFullTroopBattles,
 	};
 }
 
@@ -60,28 +76,39 @@ describe('Archetype scoring', function () {
 		assert.include(top, { battles: 120, threeStars: 96, players: 20, avgDestruction: 90, avgDurationSec: 150 });
 	});
 
-	it('should need enough battles and players', function () {
+	it('should need enough players, however few battles each has', function () {
 		const rows = [
-			// Just enough of both
+			// Just enough players
 			archetypeRow(1, { battles: 30, threeStars: 20, players: 10 }),
-			// 29 battles
-			archetypeRow(2, { battles: 29, threeStars: 29, players: 10 }),
+			// One battle each
+			archetypeRow(2, { battles: 20, threeStars: 20, players: 20 }),
 			// 9 players
 			archetypeRow(3, { battles: 40, threeStars: 40, players: 9 }),
-			// Perfect, but too few battles
-			archetypeRow(4, { battles: 10, threeStars: 10, players: 10 }),
 		];
 
 		const scores = scoreArchetypes(rows, CONFIG);
 		assert.deepEqual(ranks(scores), [
-			[1, 1],
+			[2, 1],
+			[1, 2],
 			[3, null],
-			[2, null],
-			[4, null],
 		]);
 
 		const ineligible = scores.get(18)!.find((a) => a.archetypeId === 3)!;
 		assert.closeTo(ineligible.score, wilsonLowerBound(9, 9), 1e-9);
+	});
+
+	it('should need enough battles deploying nearly every troop', function () {
+		const rows = [
+			// Just enough
+			archetypeRow(1, { battles: 40, threeStars: 20, players: 20, nearFullTroopBattles: 20 }),
+			// Quick wins leaving a core troop undeployed (i.e. outcome-selected), which would otherwise rank first
+			archetypeRow(2, { battles: 40, threeStars: 35, players: 32, nearFullTroopBattles: 19 }),
+		];
+		const scores = scoreArchetypes(rows, CONFIG);
+		assert.deepEqual(ranks(scores), [
+			[1, 1],
+			[2, null],
+		]);
 	});
 
 	it('should score over players, not battles', function () {
@@ -140,6 +167,7 @@ describe('Archetype aggregates', function () {
 		stars?: number;
 		destruction?: number;
 		daysAgo?: number;
+		shareCode?: string;
 	};
 
 	async function createArchetype(name: string, townHall: number) {
@@ -151,7 +179,7 @@ describe('Archetype aggregates', function () {
 	}
 
 	async function insertBattle(archetypeId: number, options: BattleOptions) {
-		const { attacker, attackerTh = 18, defenderTh = attackerTh, leagueTier = 36, stars = 3, destruction = 100, daysAgo = 1 } = options;
+		const { attacker, attackerTh = 18, defenderTh = attackerTh, leagueTier = 36, stars = 3, destruction = 100, daysAgo = 1, shareCode = 'h0u5x7' } = options;
 
 		// Unique per attacker, as the primary key needs
 		battleIndex++;
@@ -162,8 +190,8 @@ describe('Archetype aggregates', function () {
 				attackerTag: TAG_PREFIX + attacker,
 				battleAt: new Date(+NOW - daysAgo * DAY - battleIndex * MINUTE),
 				defenderTag: '#DEFENDER',
-				shareCode: 'h0u5x7',
-				troopHousing: analyseShareCode('h0u5x7', attackerTh, server.gameData).troopHousing,
+				shareCode,
+				troopHousing: analyseShareCode(shareCode, attackerTh, server.gameData).troopHousing,
 				archetypeId,
 				attackerTh,
 				defenderTh,
@@ -198,8 +226,8 @@ describe('Archetype aggregates', function () {
 		cappedId = await createArchetype('capped', 18);
 		cappedAfterFiltersId = await createArchetype('capped-after-filters', 18);
 
-		// One player with three battles, and another with one
-		await insertBattle(th18Id, { attacker: 'A', stars: 3, destruction: 100 });
+		// One player with three battles (one deploying every troop), and another with one
+		await insertBattle(th18Id, { attacker: 'A', stars: 3, destruction: 100, shareCode: FULL_ARMY });
 		await insertBattle(th18Id, { attacker: 'A', stars: 2, destruction: 80 });
 		await insertBattle(th18Id, { attacker: 'A', stars: 3, destruction: 100 });
 		await insertBattle(th18Id, { attacker: 'B', stars: 1, destruction: 60 });
@@ -249,6 +277,7 @@ describe('Archetype aggregates', function () {
 			destructionSum: 340,
 			durationSum: 400,
 			players: 2,
+			nearFullTroopBattles: 1,
 		});
 		// A 3-starred 2 of 3, B 0 of 1
 		assert.closeTo(playerThreeStarRateSum, 2 / 3, 1e-9);
@@ -295,7 +324,7 @@ describe('Archetype aggregates', function () {
 
 	it('should score the aggregates', async function () {
 		const rows = await aggregates();
-		const scores = scoreArchetypes(rows, { ...CONFIG, minBattles: 1, minPlayers: 1 });
+		const scores = scoreArchetypes(rows, { ...CONFIG, minNearFullTroopBattles: 0, minPlayers: 1 });
 		const th18 = scores.get(18)!.find((a) => a.archetypeId === th18Id)!;
 		assert.strictEqual(th18.players, 2);
 		// Below the capped archetype, whose players average 50% (F 1 of 1, E 0 of 10), to this one's 33%

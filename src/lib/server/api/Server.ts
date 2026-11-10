@@ -178,6 +178,15 @@ export class Server {
 		}
 		// TODO: prune months older than N years (e.g. 5)?
 
+		if (this.clashAPI.hasToken) {
+			try {
+				await this.liveMeta.runListing();
+			} catch (err) {
+				// Not fatal, the listings just stay as they were until the next run
+				this.log.error('Failed to run the live meta listing:', err);
+			}
+		}
+
 		const duration = Date.now() - start;
 		this.log.info(`Finished hourly task in ${duration}ms`);
 	}

@@ -124,4 +124,27 @@ export default function migration(runStep: MigrationFn) {
     runStep(84, `
         INSERT INTO users (googleId, username) VALUES ('system:api', 'system:api-battles')
     `);
+    // 7) The latest scores for an archetype, replaced by every listing run
+    // Only archetypes with pro battles in the time window have a row, so this should stay relatively small
+    runStep(85, `
+        CREATE TABLE api_archetype_scores (
+            archetypeId INT NOT NULL PRIMARY KEY,
+            townHall TINYINT UNSIGNED NOT NULL,
+            -- 1 is the best of its town hall, NULL when ineligible
+            \`rank\` SMALLINT UNSIGNED NULL,
+            -- Wilson lower bound of its 3-star rate - see scoreArchetypes() for more detail
+            score DOUBLE NOT NULL,
+            battles INT UNSIGNED NOT NULL,
+            threeStars INT UNSIGNED NOT NULL,
+            -- Those against its own town hall (the rest are against higher ones)
+            sameThBattles INT UNSIGNED NOT NULL,
+            sameThThreeStars INT UNSIGNED NOT NULL,
+            players INT UNSIGNED NOT NULL,
+            avgDestruction FLOAT NOT NULL,
+            avgDurationSec FLOAT NOT NULL,
+            scoredAt TIMESTAMP NOT NULL,
+            INDEX idx_api_archetype_scores_town_hall_rank (townHall, \`rank\`),
+            CONSTRAINT fk_api_archetype_scores_archetype_id FOREIGN KEY (archetypeId) REFERENCES api_archetypes (id) ON DELETE CASCADE
+        )
+    `);
 }
