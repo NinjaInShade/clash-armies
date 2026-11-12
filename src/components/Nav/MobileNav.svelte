@@ -31,7 +31,7 @@
 			href: '/army-builder',
 		},
 	]);
-	const armyLinks = [ARMY_PAGES.popular, ARMY_PAGES.latest, ARMY_PAGES.townHalls, ARMY_PAGES.browse];
+	const armyLinks = [ARMY_PAGES.community.popular, ARMY_PAGES.community.latest, ARMY_PAGES.community.townHalls, ARMY_PAGES.community.browse];
 	// oxfmt-ignore
 	const accountLinks = $derived([
 		...(app.user ? [

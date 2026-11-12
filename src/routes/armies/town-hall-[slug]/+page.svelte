@@ -7,7 +7,7 @@
 
 	const { data }: { data: PageData } = $props();
 	const townHall = $derived(+page.params.slug!);
-	const pageMeta = $derived(ARMY_PAGES.townHall(townHall));
+	const pageMeta = $derived(ARMY_PAGES.community.townHall(townHall));
 </script>
 
 <svelte:head>

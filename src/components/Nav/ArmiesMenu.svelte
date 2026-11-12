@@ -20,8 +20,8 @@
 	const TH_WIDTH = 140;
 	const TH_ROWS_MAX = 2;
 	const TH_COL_GAP = 24;
-	const ARMY_LINKS = [ARMY_PAGES.popular, ARMY_PAGES.latest];
-	const OTHER_LINKS = [ARMY_PAGES.browse];
+	const ARMY_LINKS = [ARMY_PAGES.community.popular, ARMY_PAGES.community.latest];
+	const OTHER_LINKS = [ARMY_PAGES.community.browse];
 
 	let townHallsContainer = $state<HTMLUListElement | undefined>(undefined);
 	let visibleTownHalls = $state<TownHall[]>([]);
@@ -44,7 +44,7 @@
 			<h3>By Town Hall</h3>
 			<ul class="links" style="--column-gap: {TH_COL_GAP}px" bind:this={townHallsContainer}>
 				{#each visibleTownHalls as th (th.level)}
-					{@const options = ARMY_PAGES.townHall(th.level)}
+					{@const options = ARMY_PAGES.community.townHall(th.level)}
 					<li>
 						<LinkCard {...options.navOptions} />
 					</li>

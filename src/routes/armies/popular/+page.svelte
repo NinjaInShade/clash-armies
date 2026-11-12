@@ -5,7 +5,7 @@
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
-	const pageMeta = ARMY_PAGES.popular;
+	const pageMeta = ARMY_PAGES.community.popular;
 </script>
 
 <svelte:head>

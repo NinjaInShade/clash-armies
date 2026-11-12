@@ -103,6 +103,9 @@ export type GetArmiesOptions = {
 	limit?: number;
 };
 
+/** The {@link GetArmiesOptions} that decide which armies match (see {@link ArmyAPI.filterArmies}) */
+export type ArmyFilters = Omit<GetArmiesOptions, 'sort' | 'includeGuideContent' | 'includeFullComments' | 'page' | 'limit'>;
+
 type GetArmyOptions = Pick<GetArmiesOptions, 'includeGuideContent' | 'includeFullComments'>;
 
 type GetSavedArmiesOptions = Pick<GetArmiesOptions, 'page' | 'limit'> & {
@@ -425,11 +428,9 @@ export class ArmyAPI {
 	}
 
 	/**
-	 * Returns the ids of armies matching the {@link getArmies} options, in sorted order, along with the total number of matches.
-	 *
-	 * Kept separate from fetching the full army data, so that heavier work only happens for the armies actually returned.
+	 * Armies matching the {@link ArmyFilters}, as a query (on `armies as a`) to select from.
 	 */
-	private async getArmyIds(options: GetArmiesOptions) {
+	public filterArmies(filters: ArmyFilters) {
 		const {
 			ids,
 			source = 'user',
@@ -448,10 +449,7 @@ export class ArmyAPI {
 			hasEquipment,
 			hasPets,
 			tags = [],
-			sort,
-			page,
-			limit = 500,
-		} = options;
+		} = filters;
 
 		let query = this.server.db.selectFrom('armies as a');
 
@@ -614,6 +612,19 @@ export class ArmyAPI {
 				)
 			);
 		}
+
+		return query;
+	}
+
+	/**
+	 * Returns the ids of armies matching the {@link getArmies} options, in sorted order, along with the total number of matches.
+	 *
+	 * Kept separate from fetching the full army data, so that heavier work only happens for the armies actually returned.
+	 */
+	private async getArmyIds(options: GetArmiesOptions) {
+		const { sort, page, limit = 500 } = options;
+
+		let query = this.filterArmies(options);
 
 		if (sort === 'score') {
 			query = query.orderBy(
