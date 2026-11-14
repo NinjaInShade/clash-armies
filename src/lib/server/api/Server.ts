@@ -100,6 +100,9 @@ export class Server {
 		await this.user.init();
 		await this.notification.init();
 
+		// Before the sitemap, which includes its pages
+		await this.liveMeta.init();
+
 		await this.sitemap.init();
 
 		this.battleCollector.start();

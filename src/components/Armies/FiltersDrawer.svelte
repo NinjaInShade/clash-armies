@@ -37,13 +37,23 @@
 		 */
 		showTHFilter?: boolean;
 		/**
+		 * Whether to show the tags filter.
+		 * @default true
+		 */
+		showTagsFilter?: boolean;
+		/**
+		 * Whether to show the guide filter.
+		 * @default true
+		 */
+		showGuideFilter?: boolean;
+		/**
 		 * Whether the drawer is open.
 		 * Only relevant on mobile where it renders as an off-page panel.
 		 * @default false
 		 */
 		open?: boolean;
 	};
-	let { filters, showTHFilter = true, open = $bindable(false) }: Props = $props();
+	let { filters, showTHFilter = true, showTagsFilter = true, showGuideFilter = true, open = $bindable(false) }: Props = $props();
 
 	const app = getContext<AppState>('app');
 
@@ -206,22 +216,26 @@
 			</div>
 		</div>
 
-		<div class="fieldset">
-			<span class="label">Tags</span>
-			<div class="pill-row">
-				{#each ARMY_TAGS as tag (tag)}
-					{@render filterBtn(tag, filters.value.tags?.includes(tag) ?? false, () => filters.toggleTag(tag))}
-				{/each}
+		{#if showTagsFilter}
+			<div class="fieldset">
+				<span class="label">Tags</span>
+				<div class="pill-row">
+					{#each ARMY_TAGS as tag (tag)}
+						{@render filterBtn(tag, filters.value.tags?.includes(tag) ?? false, () => filters.toggleTag(tag))}
+					{/each}
+				</div>
 			</div>
-		</div>
+		{/if}
 	</section>
 
 	<section>
 		<div class="check-list" style="--label-width: 13ch">
-			<div class="inner-fieldset">
-				<span class="label">Guide</span>
-				<Checkbox value={filters.value.hasGuide === true} label="Yes" onChange={filters.setHasGuide} />
-			</div>
+			{#if showGuideFilter}
+				<div class="inner-fieldset">
+					<span class="label">Guide</span>
+					<Checkbox value={filters.value.hasGuide === true} label="Yes" onChange={filters.setHasGuide} />
+				</div>
+			{/if}
 			<div class="inner-fieldset">
 				<!-- TODO: support yes/no -->
 				<span class="label">Super Troops</span>

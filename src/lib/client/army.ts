@@ -156,14 +156,31 @@ export function openInGame(army: ArmyModel, app: AppState) {
 
 export function getTags(army: ArmyModel) {
 	const armyStats = army.getStats();
-	const tags: { label: string; icon?: Component }[] = [];
-	tags.push({ label: `TH${army.townHall}` });
-	tags.push({ label: armyStats.type });
-	if (armyStats.hasGuide) {
-		tags.push({ label: 'Guide' });
-	}
-	for (const tag of army.tags) {
-		tags.push({ label: tag });
+	const tags: { label: string; icon?: Component; colour?: 'orange' | 'purple' }[] = [];
+	if (army.source === 'api') {
+		tags.push({ label: `TH${army.townHall}`, colour: 'orange' });
+		if (!army.listingStats) {
+			// Not from a listing (e.g. saved armies on a user's page, or a retired army)
+			tags.push({ label: 'Live meta', colour: 'orange' });
+			return tags;
+		}
+		const { rank, battles, players, threeStarRate, mostUsed } = army.listingStats;
+		tags.push({ label: `#${rank}`, colour: 'orange' });
+		if (mostUsed) {
+			tags.push({ label: 'Most used', colour: 'orange' });
+		}
+		tags.push({ label: `3★ ${Math.round(threeStarRate * 100)}%`, colour: 'orange' });
+		tags.push({ label: `${battles.toLocaleString('en-GB')} battles`, colour: 'orange' });
+		tags.push({ label: `${players.toLocaleString('en-GB')} players`, colour: 'orange' });
+	} else {
+		tags.push({ label: `TH${army.townHall}` });
+		tags.push({ label: armyStats.type });
+		if (armyStats.hasGuide) {
+			tags.push({ label: 'Guide' });
+		}
+		for (const tag of army.tags) {
+			tags.push({ label: tag });
+		}
 	}
 	return tags;
 }

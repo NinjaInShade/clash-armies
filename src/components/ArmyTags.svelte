@@ -11,7 +11,7 @@
 
 <ul class="tags">
 	{#each getTags(model) as tag (tag)}
-		<li style={tagStyle}>
+		<li style={tagStyle} class={tag.colour ?? 'orange'}>
 			{#if tag.icon}
 				<tag.icon></tag.icon>
 			{/if}
@@ -31,14 +31,22 @@
 			align-items: center;
 			text-transform: uppercase;
 			white-space: nowrap;
-			background-color: #4c4538;
-			color: #e0a553;
 			font-size: 12px;
 			line-height: 14px;
 			font-weight: 700;
 			border-radius: 4px;
 			padding: 4px 6px;
 			gap: 4px;
+
+			&.orange {
+				background-color: #4c4538;
+				color: #e0a553;
+			}
+
+			&.purple {
+				background-color: hsl(270, 30%, 28%);
+				color: hsl(270, 70%, 82%);
+			}
 
 			& :global(svg) {
 				display: block;

@@ -141,6 +141,10 @@
 				gap: 0.75em;
 			}
 
+			.bottom {
+				align-items: flex-end;
+			}
+
 			& .title-container {
 				display: flex;
 				align-items: center;

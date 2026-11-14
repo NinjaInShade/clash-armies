@@ -1,5 +1,7 @@
+import type { RequestEvent } from '@sveltejs/kit';
 import { sql } from 'kysely';
-import { ArmyModel } from '#models/Army.svelte.ts';
+import { ArmyModel, type Army } from '#models/Army.svelte.ts';
+import type { ArmyFilters } from '#server/api/ArmyAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import {
 	DEFAULT_API_ARMY_CONFIG,
@@ -10,10 +12,11 @@ import {
 	type ArchetypeScore,
 } from '#server/clash/archetypeScoring.ts';
 import { analyseChoices, isNearFullTroopsSQL, recommendBattles } from '#server/clash/armyChoices.ts';
+import { LEGEND_I_TIER } from '#server/clash/battles.ts';
 import type { Database } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
 import { apiArmyName, parseShareCode, resolveShareCode, type ResolvedShareCode } from '#shared/shareCode.ts';
-import { BANNERS, DAY, formatDuration } from '#shared/utils.ts';
+import { BANNERS, DAY, formatDuration, type UnitPageSegment } from '#shared/utils.ts';
 import { validateArmy } from '#shared/validation.ts';
 
 /**
@@ -57,6 +60,51 @@ type RecommendedArmy = {
 };
 
 /**
+ * What's shown across the site (e.g. nav), cached as it changes, at most once a run.
+ */
+export type LiveMetaSummary = {
+	/** Town halls with armies on their listing, highest first */
+	townHalls: number[];
+	/** What armies on listings use, i.e. which unit pages have armies (matching the filters, see `filterArmies`) */
+	used: LiveMetaUsed;
+	/** Battles collected in the last 7 days */
+	battlesThisWeek: number;
+};
+
+/**
+ * Names of what's used, by unit page (e.g. `troops` for `/meta/troops/{slug}`), in game data order.
+ *
+ * Troops, spells and sieges in the army camp, and heroes with equipment or a pet, as matched by the filters.
+ */
+export type LiveMetaUsed = Record<UnitPageSegment, string[]>;
+
+/**
+ * Army list filters that apply to API armies (see `filterArmies`).
+ *
+ * NOTE: they're matched against an API army's troops, i.e. its recommended army, which is what's shown.
+ */
+export type LiveMetaFilters = Omit<ArmyFilters, 'ids' | 'source' | 'username' | 'hasGuide' | 'tags'>;
+
+type GetListingOptions = LiveMetaFilters & {
+	/** @default the config's `maxListSize` */
+	limit?: number;
+	/** 1-indexed, used with `limit` */
+	page?: number;
+};
+
+/**
+ * What a town hall's armies are compared against (see {@link LiveMetaAPI.getTownHallTotals}).
+ */
+type TownHallTotals = {
+	/** Every counted battle of the town hall */
+	battles: number;
+	/** Over those battles (0 to 1) */
+	threeStarRate: number;
+	/** The most battles of any of its ranked armies, null without any */
+	mostBattles: number | null;
+};
+
+/**
  * A town hall with tracked players, none of them polled within this long, is treated as a collection
  * outage, so a stopped collector (or one failing every request) doesn't slowly retire everything.
  *
@@ -80,6 +128,8 @@ export class LiveMetaAPI {
 	public config: LiveMetaConfig;
 	/** The last listing run, null until one has finished */
 	public lastRun: ListingRun | null = null;
+	/** See {@link LiveMetaSummary} (refreshed on startup and after each run) */
+	public summary: LiveMetaSummary = { townHalls: [], used: { heroes: [], troops: [], spells: [], sieges: [], equipment: [], pets: [] }, battlesThisWeek: 0 };
 
 	private server: Server;
 	private log: Logger;
@@ -92,6 +142,110 @@ export class LiveMetaAPI {
 		this.server = server;
 		this.log = logger('clash-armies:live-meta');
 		this.config = structuredClone(DEFAULT_API_ARMY_CONFIG);
+	}
+
+	public async init() {
+		await this.refreshSummary();
+	}
+
+	/**
+	 * A page of the listed armies ranked within `maxListSize` and matching the filters, with their {@link Army.listingStats}.
+	 *
+	 * In rank order for a town hall, or for several (no `townHall` filter) best score first, which mixes town halls by how proven their armies are.
+	 *
+	 * NOTE: ranks can have gaps, e.g. a top archetype that couldn't be listed (no valid recommended army), or one filtered out.
+	 */
+	public async getListing(req: RequestEvent, options: GetListingOptions = {}): Promise<{ armies: Army[]; total: number }> {
+		const { limit = this.config.maxListSize, page = 1, townHall, ...filters } = options;
+
+		// Start with filters, dropping those that don't apply, so a parsed list query (see `parseArmyListQuery`) can be passed as is
+		const matching = this.server.army.filterArmies({ ...filters, hasGuide: undefined, tags: undefined, source: 'api' });
+		let listing = this.listingQuery().where('a.id', 'in', matching.select('a.id'));
+		if (townHall) {
+			listing = listing.where('s.townHall', '=', townHall);
+		}
+		const count = await listing.select((eb) => eb.fn.countAll<number>().as('total')).executeTakeFirst();
+		const total = Number(count?.total ?? 0);
+
+		const ordered = townHall ? listing.orderBy('s.rank') : listing.orderBy('s.score', 'desc').orderBy('s.townHall', 'desc').orderBy('s.rank');
+		const rows = await ordered
+			.select(['ar.armyId', 's.townHall', 's.rank', 's.battles', 's.threeStars', 's.players', 's.avgDestruction'])
+			.limit(limit)
+			.offset((page - 1) * limit)
+			.execute();
+		if (!rows.length) {
+			return { armies: [], total };
+		}
+
+		const totals = await this.getTownHallTotals(rows.map((row) => row.townHall));
+
+		const ids = rows.map((row) => row.armyId!);
+		const { armies } = await this.server.army.getArmies(req, { ids, source: 'api', limit: ids.length });
+		const armiesById = new Map(armies.map((army) => [army.id, army]));
+
+		const listed = rows.flatMap((row) => {
+			const army = armiesById.get(row.armyId!);
+			if (!army) {
+				return [];
+			}
+			const townHall = totals.get(row.townHall);
+			const listingStats = {
+				rank: row.rank!,
+				battles: row.battles,
+				threeStarRate: row.threeStars / row.battles,
+				townHallThreeStarRate: townHall?.threeStarRate ?? 0,
+				avgDestruction: row.avgDestruction,
+				legendLeague: this.isLegendLeague(row.townHall),
+				players: row.players,
+				mostUsed: row.battles === townHall?.mostBattles,
+			};
+			return [{ ...army, listingStats }];
+		});
+
+		return { armies: listed, total };
+	}
+
+	/** Whether a town hall's counted battles are all from Legend League (i.e. its tier floor is Legend I) */
+	private isLegendLeague(townHall: number) {
+		return this.config.proTierFloors[townHall] === LEGEND_I_TIER;
+	}
+
+	/**
+	 * What each of the given town halls' armies are compared against, from the last listing run's scores.
+	 *
+	 * NOTE: every archetype with counted battles has a score (ineligible ones too), so the 3-star rate is over every counted battle.
+	 */
+	private async getTownHallTotals(townHalls: number[]): Promise<Map<number, TownHallTotals>> {
+		if (!townHalls.length) {
+			return new Map();
+		}
+		const rows = await this.server.db
+			.selectFrom('api_archetype_scores')
+			.where('townHall', 'in', [...new Set(townHalls)])
+			.groupBy('townHall')
+			.select((eb) => [
+				'townHall',
+				eb.fn.sum<number | string>('battles').as('battles'),
+				eb.fn.sum<number | string>('threeStars').as('threeStars'),
+				sql<number | null>`MAX(IF(\`rank\` IS NOT NULL, battles, NULL))`.as('mostBattles'),
+			])
+			.execute();
+
+		// NOTE: SUMs come back as strings
+		return new Map(rows.map((row) => [row.townHall, { battles: +row.battles, threeStarRate: +row.threeStars / +row.battles, mostBattles: row.mostBattles }]));
+	}
+
+	/**
+	 * Every listed API army, for the sitemap (including those ranked outside `maxListSize`, which still have their page).
+	 */
+	public async getListedArmies() {
+		return this.server.db
+			.selectFrom('api_archetypes as ar')
+			.innerJoin('armies as a', 'a.id', 'ar.armyId')
+			.where('ar.status', '=', 'listed')
+			.select(['a.id', 'a.townHall', 'a.updatedTime'])
+			.orderBy('a.id')
+			.execute();
 	}
 
 	/**
@@ -347,6 +501,7 @@ export class LiveMetaAPI {
 		}
 
 		await this.refreshListed(allScores, now, run);
+		await this.refreshSummary(now);
 
 		const t1 = performance.now();
 		run.durationMs = t1 - t0;
@@ -359,6 +514,60 @@ export class LiveMetaAPI {
 		this.log.info(`Listing run scored ${run.scored} archetypes in ${durationFormatted}: ${changes.join(', ')}${skipped}`);
 
 		return run;
+	}
+
+	/**
+	 * Armies on listings (see {@link getListing}), as a query to filter and select from.
+	 */
+	private listingQuery() {
+		return this.server.db
+			.selectFrom('api_archetype_scores as s')
+			.innerJoin('api_archetypes as ar', 'ar.id', 's.archetypeId')
+			.innerJoin('armies as a', 'a.id', 'ar.armyId')
+			.where('ar.status', '=', 'listed')
+			.where('s.rank', '<=', this.config.maxListSize);
+	}
+
+	private async refreshSummary(now = new Date()) {
+		const townHalls = await this.listingQuery().select('s.townHall').distinct().orderBy('s.townHall', 'desc').execute();
+		const weekAgo = new Date(+now - 7 * DAY);
+		const battles = await this.server.db
+			.selectFrom('api_battles')
+			.where('battleAt', '>=', weekAgo)
+			.where('battleAt', '<=', now)
+			.select((eb) => eb.fn.countAll<number>().as('count'))
+			.executeTakeFirst();
+		this.summary = { townHalls: townHalls.map((row) => row.townHall), used: await this.getUsed(), battlesThisWeek: Number(battles?.count ?? 0) };
+	}
+
+	private async getUsed(): Promise<LiveMetaUsed> {
+		const { db, gameData } = this.server;
+		const armyIds = this.listingQuery().select('a.id');
+		const [units, equipment, pets] = await Promise.all([
+			db.selectFrom('army_units').where('armyId', 'in', armyIds).where('home', '=', 'armyCamp').select('unitId').distinct().execute(),
+			db
+				.selectFrom('army_equipment as ae')
+				.innerJoin('equipment as eq', 'eq.id', 'ae.equipmentId')
+				.where('ae.armyId', 'in', armyIds)
+				.select(['ae.equipmentId', 'eq.hero'])
+				.distinct()
+				.execute(),
+			db.selectFrom('army_pets').where('armyId', 'in', armyIds).select(['petId', 'hero']).distinct().execute(),
+		]);
+
+		const unitIds = new Set(units.map((row) => row.unitId));
+		const equipmentIds = new Set(equipment.map((row) => row.equipmentId));
+		const petIds = new Set(pets.map((row) => row.petId));
+		const heroes = new Set([...equipment.map((row) => row.hero), ...pets.map((row) => row.hero)]);
+		const usedUnits = (type: keyof typeof gameData.unitsByType) => gameData.unitsByType[type].filter((unit) => unitIds.has(unit.id)).map((unit) => unit.name);
+		return {
+			heroes: gameData.index.heroes.names.filter((hero) => heroes.has(hero)),
+			troops: usedUnits('Troop'),
+			spells: usedUnits('Spell'),
+			sieges: usedUnits('Siege'),
+			equipment: gameData.equipment.filter((eq) => equipmentIds.has(eq.id)).map((eq) => eq.name),
+			pets: gameData.pets.filter((pet) => petIds.has(pet.id)).map((pet) => pet.name),
+		};
 	}
 
 	/**

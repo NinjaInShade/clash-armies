@@ -7,6 +7,7 @@
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import type { AppState } from '#types';
 	import LinkCard from './LinkCard.svelte';
+	import LiveDot from './LiveDot.svelte';
 
 	type Props = {
 		open: boolean;
@@ -31,6 +32,7 @@
 			href: '/army-builder',
 		},
 	]);
+	const liveMetaLinks = [ARMY_PAGES.meta.townHalls, ARMY_PAGES.meta.browse];
 	const armyLinks = [ARMY_PAGES.community.popular, ARMY_PAGES.community.latest, ARMY_PAGES.community.townHalls, ARMY_PAGES.community.browse];
 	// oxfmt-ignore
 	const accountLinks = $derived([
@@ -86,7 +88,17 @@
 		</ul>
 	</section>
 	<section>
-		<h3>Armies</h3>
+		<h3>Live meta <LiveDot /></h3>
+		<ul class="links" style="--grid-cols: 2">
+			{#each liveMetaLinks as link (link.navOptions.href)}
+				<li>
+					<LinkCard {...link.navOptions} onClicked={onLinkClicked} />
+				</li>
+			{/each}
+		</ul>
+	</section>
+	<section>
+		<h3>Community</h3>
 		<ul class="links" style="--grid-cols: 2">
 			{#each armyLinks as link (link.navOptions.href)}
 				<li>
@@ -139,6 +151,9 @@
 				border-bottom: 1px solid var(--grey-550);
 				padding-bottom: 10px;
 				margin-bottom: 14px;
+				display: flex;
+				align-items: center;
+				gap: 8px;
 			}
 
 			& .links {

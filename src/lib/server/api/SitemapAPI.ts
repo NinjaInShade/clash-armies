@@ -1,6 +1,6 @@
 import type { Server } from '#server/api/Server.ts';
 import { logger, type Logger } from '#server/logger.ts';
-import { HOUR } from '#shared/utils.ts';
+import { HOUR, encodeUnitName, type UnitPageSegment } from '#shared/utils.ts';
 
 /**
  * How long a generated and cached sitemap is served before the next request rebuilds it.
@@ -50,8 +50,30 @@ type SitemapCache = {
 type StaticPage = {
 	path: string;
 	priority: number;
-	/** Whether the page's content tracks the latest army change */
-	tracksArmies?: boolean;
+	/** Which armies the page's content tracks the latest change of, if any (community or live meta) */
+	tracks?: 'armies' | 'meta';
+};
+
+/** An army with a page, with what its sitemap entries need */
+type SitemapArmy = {
+	id: number;
+	townHall: number;
+	updatedTime: Date | null;
+};
+
+/** Most recent army change (overall and per town hall) */
+type LastModsArmy = {
+	all?: Date;
+	byTownHall: Map<number, Date>;
+};
+
+/** What an army list section (`/armies` or `/meta`) has list pages for */
+type Listings = {
+	/** Priorities of the town hall and unit pages (see {@link SitemapURL.priority}) */
+	priority: { townHall: number; unit: number };
+	townHalls: readonly number[];
+	/** Unit slugs, by unit page segment (e.g. `troops` for `/armies/troops/{slug}`) */
+	units: Record<UnitPageSegment, readonly string[]>;
 };
 
 /**
@@ -63,11 +85,13 @@ type StaticPage = {
  * - `/roadmap`: placeholder page with no real content yet (TBD what to do with this...)
  */
 const STATIC_PAGES: StaticPage[] = [
-	{ path: '/', priority: 1, tracksArmies: true },
-	{ path: '/armies/popular', priority: 0.9, tracksArmies: true },
-	{ path: '/armies', priority: 0.9, tracksArmies: true },
+	{ path: '/', priority: 1, tracks: 'armies' },
+	{ path: '/armies/popular', priority: 0.9, tracks: 'armies' },
+	{ path: '/armies', priority: 0.9, tracks: 'armies' },
 	{ path: '/armies/browse', priority: 0.8 },
 	{ path: '/armies/town-halls', priority: 0.8 },
+	{ path: '/meta/town-halls', priority: 0.7, tracks: 'meta' },
+	{ path: '/meta/browse', priority: 0.7, tracks: 'meta' },
 	{ path: '/army-builder', priority: 0.8 },
 	{ path: '/changelog', priority: 0.3 },
 ];
@@ -146,12 +170,17 @@ export class SitemapAPI {
 	private async build(): Promise<string> {
 		const t0 = performance.now();
 
-		const { urls: armyURLs, lastMod: armiesLastMod } = await this.getArmyURLs();
+		// Retired API armies keep their page, but are left out, as they're no longer part of the meta
+		const [communityArmies, metaArmies] = await Promise.all([this.getCommunityArmies(), this.server.liveMeta.getListedArmies()]);
+		const communityLastMods = this.getLastMods(communityArmies);
+		const metaLastMods = this.getLastMods(metaArmies);
 
 		const urls: SitemapURL[] = [
-			...this.getStaticPageURLs(armiesLastMod),
-			...this.getGameDataURLs(armiesLastMod),
-			...armyURLs,
+			...this.getStaticPageURLs({ armies: communityLastMods.all, meta: metaLastMods.all }),
+			...this.getListPageURLs('/armies', this.getCommunityListings(), communityLastMods),
+			...this.getListPageURLs('/meta', this.getLiveMetaListings(), metaLastMods),
+			...this.getArmyPageURLs(communityArmies),
+			...this.getArmyPageURLs(metaArmies),
 			...(await this.getProfileURLs()),
 		];
 
@@ -169,58 +198,52 @@ export class SitemapAPI {
 		return xml;
 	}
 
-	private getStaticPageURLs(armiesLastMod: Date | undefined) {
-		return STATIC_PAGES.map(({ path, priority, tracksArmies }) => ({ path, priority, lastmod: tracksArmies ? armiesLastMod : undefined }));
+	private getStaticPageURLs(lastMods: Record<NonNullable<StaticPage['tracks']>, Date | undefined>): SitemapURL[] {
+		return STATIC_PAGES.map(({ path, priority, tracks }) => ({ path, priority, lastmod: tracks ? lastMods[tracks] : undefined }));
 	}
 
 	/**
-	 * Army list "index" pages that exist for each town hall, troop, spell, siege machine, hero, pet or equipment.
+	 * Community army list pages exist for every town hall and unit, even those without armies.
 	 */
-	private getGameDataURLs(armiesLastMod: Date | undefined) {
+	private getCommunityListings(): Listings {
 		const { index } = this.server.gameData;
-		const urls: SitemapURL[] = [];
-
-		for (const level of index.townHalls.levels) {
-			urls.push({ path: `/armies/town-hall-${level}`, priority: 0.7, lastmod: armiesLastMod });
-		}
-
-		const slugPages: [slugs: readonly string[], segment: string][] = [
-			[index.troops.slugs, 'troops'],
-			[index.spells.slugs, 'spells'],
-			[index.sieges.slugs, 'sieges'],
-			[index.heroes.slugs, 'heroes'],
-			[index.pets.slugs, 'pets'],
-			[index.equipment.slugs, 'equipment'],
-		];
-		for (const [slugs, segment] of slugPages) {
-			for (const slug of slugs) {
-				urls.push({ path: `/armies/${segment}/${slug}`, priority: 0.6, lastmod: armiesLastMod });
-			}
-		}
-
-		return urls;
+		return {
+			priority: { townHall: 0.7, unit: 0.6 },
+			townHalls: index.townHalls.levels,
+			units: {
+				troops: index.troops.slugs,
+				spells: index.spells.slugs,
+				sieges: index.sieges.slugs,
+				heroes: index.heroes.slugs,
+				pets: index.pets.slugs,
+				equipment: index.equipment.slugs,
+			},
+		};
 	}
 
 	/**
-	 * Army pages - includes the most recent modification time for use by other page entries.
+	 * Live meta list pages, only for town halls and units with listed armies, as the rest are empty.
 	 */
-	private async getArmyURLs() {
+	private getLiveMetaListings(): Listings {
+		const { townHalls, used } = this.server.liveMeta.summary;
+		return {
+			priority: { townHall: 0.8, unit: 0.6 },
+			townHalls,
+			units: {
+				troops: used.troops.map(encodeUnitName),
+				spells: used.spells.map(encodeUnitName),
+				sieges: used.sieges.map(encodeUnitName),
+				heroes: used.heroes.map(encodeUnitName),
+				pets: used.pets.map(encodeUnitName),
+				equipment: used.equipment.map(encodeUnitName),
+			},
+		};
+	}
+
+	private async getCommunityArmies(): Promise<SitemapArmy[]> {
 		// Deliberately not `getArmies` - that queries the full army data (units, guides, comments,
 		// metrics, etc...) for every row, where all a sitemap needs is the id and when it last changed.
-		const armies = await this.server.db.selectFrom('armies').select(['id', 'updatedTime']).orderBy('id').execute();
-
-		// Any army change can reorder or repopulate the army list pages, so they share the most
-		// recent army update as their `lastmod` rather than each running their own aggregate query.
-		let lastMod: Date | undefined;
-		for (const army of armies) {
-			if (army.updatedTime && (!lastMod || army.updatedTime > lastMod)) {
-				lastMod = army.updatedTime;
-			}
-		}
-
-		const urls = armies.map((army) => ({ path: `/armies/${army.id}`, priority: 0.5, lastmod: army.updatedTime ?? undefined }));
-
-		return { urls, lastMod };
+		return this.server.db.selectFrom('armies').where('source', '=', 'user').select(['id', 'townHall', 'updatedTime']).orderBy('id').execute();
 	}
 
 	/**
@@ -246,6 +269,48 @@ export class SitemapAPI {
 				lastmod: profile.lastmod ?? undefined,
 			};
 		});
+	}
+
+	/**
+	 * Most recent change of the given armies, overall and per town hall.
+	 */
+	private getLastMods(armies: SitemapArmy[]): LastModsArmy {
+		const lastMods: LastModsArmy = { byTownHall: new Map() };
+		for (const { townHall, updatedTime } of armies) {
+			if (!updatedTime) {
+				continue;
+			}
+			const townHallLastMod = lastMods.byTownHall.get(townHall);
+			if (!townHallLastMod || updatedTime > townHallLastMod) {
+				lastMods.byTownHall.set(townHall, updatedTime);
+			}
+			if (!lastMods.all || updatedTime > lastMods.all) {
+				lastMods.all = updatedTime;
+			}
+		}
+		return lastMods;
+	}
+
+	/**
+	 * Army list "index" pages of a section (`/armies` or `/meta`), for each of its town halls and units.
+	 *
+	 * Town hall pages only list that town hall's armies, so use its own last change.
+	 */
+	private getListPageURLs(prefix: '/armies' | '/meta', listings: Listings, lastMods: LastModsArmy): SitemapURL[] {
+		const urls: SitemapURL[] = [];
+		for (const townHall of listings.townHalls) {
+			urls.push({ path: `${prefix}/town-hall-${townHall}`, priority: listings.priority.townHall, lastmod: lastMods.byTownHall.get(townHall) });
+		}
+		for (const [segment, slugs] of Object.entries(listings.units)) {
+			for (const slug of slugs) {
+				urls.push({ path: `${prefix}/${segment}/${slug}`, priority: listings.priority.unit, lastmod: lastMods.all });
+			}
+		}
+		return urls;
+	}
+
+	private getArmyPageURLs(armies: SitemapArmy[]): SitemapURL[] {
+		return armies.map((army) => ({ path: `/armies/${army.id}`, priority: 0.5, lastmod: army.updatedTime ?? undefined }));
 	}
 
 	private render(urls: SitemapURL[]): string {

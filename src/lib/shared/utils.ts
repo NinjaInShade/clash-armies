@@ -132,6 +132,8 @@ export const MAX_FILTER_EQUIPMENTS = 8;
 export const MAX_FILTER_PETS = 4;
 /** How many armies are shown per page in a paginated army list */
 export const ARMIES_PAGE_SIZE = 20;
+/** At which town hall players can start ranked attacks */
+export const MIN_RANKED_TOWN_HALL = 7;
 
 /** The kind of unit each unit page URL segment lists armies for, e.g. `/armies/troops/{slug}` */
 export const UNIT_PAGE_TYPES = { heroes: 'hero', troops: 'troop', spells: 'spell', sieges: 'siege', equipment: 'equipment', pets: 'pet' } as const;

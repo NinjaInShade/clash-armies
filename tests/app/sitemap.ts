@@ -119,6 +119,22 @@ describe('Sitemap', function () {
 		}
 	});
 
+	it("Should date town hall pages by their own armies' last change", async function () {
+		const xml = await server.sitemap.getSitemap();
+
+		/** The `<lastmod>` of the given path, if it has one */
+		function lastmod(path: string) {
+			const entry = xml.split('<url>').find((entry) => entry.includes(`<loc>https://clasharmies.com${path}</loc>`));
+			return entry?.match(/<lastmod>(.*?)<\/lastmod>/)?.[1];
+		}
+
+		const armies = await server.db.selectFrom('armies').where('id', 'in', [armyId, armyId2]).select('updatedTime').execute();
+		const latest = Math.max(...armies.map((army) => army.updatedTime!.getTime()));
+		assert.strictEqual(lastmod('/armies/town-hall-1'), new Date(latest).toISOString());
+		// No armies at this town hall
+		assert.isUndefined(lastmod('/armies/town-hall-2'));
+	});
+
 	it('Should not include private, auth-gated or redirecting pages', async function () {
 		const xml = await server.sitemap.getSitemap();
 		const sitemapPaths = paths(xml);

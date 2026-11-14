@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 
 	type Props = {
-		title: string;
+		title: string | Snippet;
 		description: string;
 		img: string | Snippet;
 		imgAlt?: string;
@@ -22,7 +22,11 @@
 	</div>
 	<div>
 		<b class="title">
-			{title}
+			{#if typeof title === 'string'}
+				{title}
+			{:else}
+				{@render title()}
+			{/if}
 			<svg class="arrow" viewBox="0 0 10 9" xmlns="http://www.w3.org/2000/svg">
 				<path d="M1 4.5H9M9 4.5L5.8 1.5M9 4.5L5.8 7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 			</svg>
@@ -49,6 +53,7 @@
 			gap: 4px;
 			font-weight: 500;
 			color: var(--grey-100);
+			white-space: nowrap;
 
 			& .arrow {
 				height: 8px;

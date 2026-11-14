@@ -56,6 +56,31 @@ export type Army = {
 	votes: number;
 	userVote: number;
 	userBookmarked: boolean;
+	/** Live meta stats, for API armies on live meta listings (see `LiveMetaAPI.getListing`) */
+	listingStats?: LiveMetaListingStats;
+};
+/**
+ * Live meta stats of an API army (its whole archetype's, which is what its rank is based on).
+ */
+export type LiveMetaListingStats = {
+	/** 1 is the best of its town hall */
+	rank: number;
+	battles: number;
+	/** 0 to 1 */
+	threeStarRate: number;
+	/** Its town hall's 3-star rate, over every counted battle of that town hall (0 to 1), which says how good `threeStarRate` is */
+	townHallThreeStarRate: number;
+	/** Average destruction percentage (0 to 100) */
+	avgDestruction: number;
+	/**
+	 * Whether its battles are all from Legend League (i.e. its town hall only counts battles there, see `proTierFloors`).
+	 *
+	 * Said beside the 3-star rate, as 3 stars are much harder to get there, so a rate looks low without it.
+	 */
+	legendLeague: boolean;
+	players: number;
+	/** Whether it has the most battles of its town hall's ranked armies (i.e. its usage, which the rank doesn't consider) */
+	mostUsed: boolean;
 };
 export type ArmyGuide = {
 	id: number;
@@ -102,6 +127,7 @@ export class ArmyModel {
 	 */
 	public id?: number;
 	public source: Army['source'] = 'user';
+	public listingStats?: LiveMetaListingStats;
 	public username?: string;
 	public createdBy?: number;
 	public createdTime?: Date;
@@ -139,6 +165,7 @@ export class ArmyModel {
 		if (data?.source) {
 			this.source = data.source;
 		}
+		this.listingStats = data?.listingStats;
 		this.username = data?.username;
 		this.createdBy = data?.createdBy;
 		this.createdTime = data?.createdTime;

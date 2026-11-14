@@ -63,8 +63,14 @@
 		 *
 		 * Useful outside a search/filters context (e.g. a fixed list), where the default filter
 		 * oriented messaging ("no armies matching this criteria" + reset filters) doesn't apply.
+		 *
+		 * That messaging is still shown while a search or filters are applied.
 		 */
 		emptyState?: Snippet;
+		/** Custom content to show under the banner, above the list */
+		header?: Snippet;
+		/** Custom content to show under the last army, i.e. on the last page only (not shown when there are no armies) */
+		footer?: Snippet;
 	};
 	const {
 		data,
@@ -75,6 +81,8 @@
 		paginationScrollTarget = 'page-top',
 		pageParam = 'page',
 		emptyState,
+		header,
+		footer,
 	}: Props = $props();
 
 	const SET_SEARCH_DEBOUNCE_MS = 500;
@@ -162,6 +170,12 @@
 		<Banner {...bannerOptions} style="margin-bottom: 10px" />
 	{/if}
 
+	{#if header}
+		<div class="header">
+			{@render header()}
+		</div>
+	{/if}
+
 	<div class="list-row">
 		{#if allowFilters}
 			<div class="filters">
@@ -227,7 +241,7 @@
 							<Button onClick={resetPage}>Back to page 1</Button>
 						</div>
 					</div>
-				{:else if emptyState}
+				{:else if emptyState && !filters.count && !search.value}
 					{@render emptyState()}
 				{:else}
 					<div class="no-data">
@@ -241,6 +255,11 @@
 			{/if}
 
 			{#if !showLoading}
+				{#if footer && armies.length && currentPage >= totalPages}
+					<div class="footer">
+						{@render footer()}
+					</div>
+				{/if}
 				<Pagination {totalPages} {pageParam} />
 			{/if}
 		</div>
@@ -248,6 +267,10 @@
 </div>
 
 <style>
+	.header {
+		margin-bottom: 10px;
+	}
+
 	.list-row {
 		display: flex;
 		align-items: flex-start;
@@ -325,6 +348,10 @@
 		display: flex;
 		flex-flow: column nowrap;
 		gap: 10px;
+	}
+
+	.footer {
+		margin-top: 10px;
 	}
 
 	.loading-state {

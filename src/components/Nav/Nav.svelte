@@ -6,6 +6,8 @@
 	import Logo from '../Logo.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 	import ArmiesMenu from './ArmiesMenu.svelte';
+	import LiveMetaDot from './LiveDot.svelte';
+	import LiveMetaMenu from './LiveMetaMenu.svelte';
 	import MobileNav from './MobileNav.svelte';
 	import NotificationsMenu from './NotificationsMenu.svelte';
 
@@ -14,6 +16,9 @@
 	const hasUnseenNotifications = $derived(app.user ? app.user.notifications.filter((notif) => !notif.seen).length > 0 : false);
 
 	let mobileNavOpen = $state(false);
+
+	let liveMetaMenuBtn = $state<HTMLElement>();
+	let liveMetaMenuOpen = $state(false);
 
 	let armiesMenuBtn = $state<HTMLElement>();
 	let armiesMenuOpen = $state(false);
@@ -37,6 +42,10 @@
 		accountMenuOpen = !accountMenuOpen;
 	}
 
+	function toggleLiveMetaMenu(visible: boolean) {
+		liveMetaMenuOpen = visible;
+	}
+
 	function toggleArmiesMenu(visible: boolean) {
 		armiesMenuOpen = visible;
 	}
@@ -47,6 +56,33 @@
 		<div class="left">
 			<Logo />
 			<ul class="links desktop">
+				<li>
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						style="padding: 12px 0"
+						onmouseenter={() => toggleLiveMetaMenu(true)}
+						onmouseleave={() => toggleLiveMetaMenu(false)}
+						onclick={() => toggleLiveMetaMenu(!liveMetaMenuOpen)}
+						bind:this={liveMetaMenuBtn}
+					>
+						<a href="/meta/town-halls" class="body focus-grey link link-desktop" class:hovered={liveMetaMenuOpen} onfocus={() => toggleLiveMetaMenu(true)}>
+							<div class="live-meta-dot">
+								<LiveMetaDot />
+							</div>
+
+							<div class="chevron">
+								Live Meta
+								<svg viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg">
+									<path d="M1 1.5L6 6.5L11 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+								</svg>
+							</div>
+						</a>
+
+						<LiveMetaMenu bind:open={liveMetaMenuOpen} elRef={liveMetaMenuBtn} />
+					</div>
+				</li>
+
 				<li>
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -67,7 +103,7 @@
 								/>
 							</svg>
 							<div class="chevron">
-								Armies
+								Community
 								<svg viewBox="0 0 12 8" fill="none" xmlns="http://www.w3.org/2000/svg">
 									<path d="M1 1.5L6 6.5L11 1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 								</svg>
@@ -88,19 +124,6 @@
 						Army Builder
 					</a>
 				</li>
-				{#if app.user && app.user.hasRoles('admin')}
-					<li>
-						<a class="body focus-grey link link-desktop" href="/admin">
-							<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 16">
-								<path
-									d="M6.5 8H11.5556C11.1728 10.9891 9.18667 13.6582 6.5 14.4873V8ZM6.5 8H1.44444V3.85455L6.5 1.59273M6.5 0L0 2.90909V7.27273C0 11.3091 2.77333 15.0764 6.5 16C10.2267 15.0764 13 11.3091 13 7.27273V2.90909L6.5 0Z"
-									fill="currentColor"
-								/>
-							</svg>
-							Admin
-						</a>
-					</li>
-				{/if}
 			</ul>
 		</div>
 		<ul class="links">
@@ -226,6 +249,10 @@
 			& .chevron svg {
 				transform: rotate(180deg);
 			}
+		}
+
+		& .live-meta-dot {
+			margin-right: 1px;
 		}
 
 		& .chevron {
@@ -387,7 +414,7 @@
 	.desktop {
 		display: inherit;
 
-		@media (max-width: 700px) {
+		@media (max-width: 750px) {
 			display: none;
 		}
 	}
@@ -395,7 +422,7 @@
 	.mobile {
 		display: none;
 
-		@media (max-width: 700px) {
+		@media (max-width: 750px) {
 			display: inherit;
 		}
 	}
