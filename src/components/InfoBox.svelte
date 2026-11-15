@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
+	import ClampedText from './ClampedText.svelte';
 
 	type Props = HTMLAttributes<HTMLDivElement> & {
 		children: Snippet;
@@ -12,25 +13,6 @@
 		lines?: number;
 	};
 	let { children, lines, class: _class, ...rest }: Props = $props();
-
-	let body = $state<HTMLParagraphElement>();
-	let expanded = $state(false);
-	let overflowing = $state(false);
-
-	$effect(() => {
-		if (!lines || !body) {
-			return;
-		}
-		const el = body;
-		const observer = new ResizeObserver(() => {
-			// Once expanded nothing is clamped, so there's nothing to measure (the button stays to collapse it again)
-			if (!expanded) {
-				overflowing = el.scrollHeight > el.clientHeight;
-			}
-		});
-		observer.observe(el);
-		return () => observer.disconnect();
-	});
 </script>
 
 <div class="info-box {_class ?? ''}" {...rest}>
@@ -40,13 +22,10 @@
 		<circle cx="10" cy="5.75" r="1.25" fill="currentColor" />
 	</svg>
 	<div class="content">
-		<p class="body" class:clamped={lines && !expanded} style:--lines={lines} bind:this={body}>
-			{@render children()}
-		</p>
-		{#if overflowing}
-			<button class="toggle" type="button" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-				{expanded ? 'Show less' : 'Read more'}
-			</button>
+		{#if lines}
+			<ClampedText {lines}>{@render children()}</ClampedText>
+		{:else}
+			<p>{@render children()}</p>
 		{/if}
 	</div>
 </div>
@@ -71,32 +50,8 @@
 	.content {
 		flex: 1 0 0px;
 		min-width: 0;
-	}
-
-	.body {
 		color: var(--grey-300);
 		font-size: var(--fs-sm);
 		line-height: var(--fs-sm-lh);
-	}
-
-	.body.clamped {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: var(--lines);
-		line-clamp: var(--lines);
-		overflow: hidden;
-	}
-
-	.toggle {
-		margin-top: 4px;
-		color: var(--primary-400);
-		font-size: var(--fs-sm);
-		line-height: var(--fs-sm-lh);
-		font-weight: 600;
-		cursor: pointer;
-
-		&:hover {
-			color: var(--primary-300);
-		}
 	}
 </style>

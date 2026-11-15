@@ -1,6 +1,7 @@
+import { setImmediate } from 'node:timers/promises';
 import type { RequestEvent } from '@sveltejs/kit';
 import { sql } from 'kysely';
-import { ArmyModel, type Army } from '#models/Army.svelte.ts';
+import { ArmyModel, type Army, type LiveMetaArmyStats, type LiveMetaChoice } from '#models/Army.svelte.ts';
 import type { ArmyFilters } from '#server/api/ArmyAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import {
@@ -11,12 +12,12 @@ import {
 	type ArchetypeAggregateRow,
 	type ArchetypeScore,
 } from '#server/clash/archetypeScoring.ts';
-import { analyseChoices, isNearFullTroopsSQL, recommendBattles } from '#server/clash/armyChoices.ts';
+import { analyseChoices, isNearFullTroopsSQL, recommendBattles, type ArmyChoice } from '#server/clash/armyChoices.ts';
 import { LEGEND_I_TIER } from '#server/clash/battles.ts';
 import type { Database } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
 import { apiArmyName, parseShareCode, resolveShareCode, type ResolvedShareCode } from '#shared/shareCode.ts';
-import { BANNERS, DAY, formatDuration, type UnitPageSegment } from '#shared/utils.ts';
+import { BANNERS, DAY, HOUR, formatDuration, type UnitPageSegment } from '#shared/utils.ts';
 import { validateArmy } from '#shared/validation.ts';
 
 /**
@@ -47,6 +48,32 @@ type ArchetypeRow = {
 	status: 'candidate' | 'listed' | 'retired';
 	armyId: number | null;
 };
+
+/**
+ * A battle that counts (see {@link countedBattles}), with what army stats and recommended armies need.
+ */
+type CountedBattle = {
+	archetypeId: number;
+	shareCode: string;
+	stars: number;
+	destruction: number;
+	durationSec: number;
+	attackerTag: string;
+	defenderTh: number;
+};
+
+/**
+ * An archetype's battles with their armies, and its choices (see {@link LiveMetaAPI.analyseArchetype}).
+ */
+type ArchetypeAnalysis = {
+	battles: (CountedBattle & { army: ResolvedShareCode })[];
+	choices: ArmyChoice[];
+};
+
+/**
+ * An archetype with what its army stats need (see {@link LiveMetaAPI.getArmyStats}).
+ */
+type ArmyStatsArchetype = Pick<ArchetypeRow, 'id' | 'townHall' | 'status'> & { statusChangedAt: Date; firstListedAt: Date | null; rank: number | null };
 
 /**
  * A real battle's army standing in for an archetype.
@@ -121,6 +148,23 @@ const MAX_NAME_LENGTH = 75;
 /** Insert archetype scores in batches of this amount */
 const SCORE_INSERT_BATCH_SIZE = 500;
 
+/** How long stats of API armies that aren't listed are cached (they're also cleared by every listing run, see {@link LiveMetaAPI.getArmyStats}) */
+const ARMY_STATS_TTL = HOUR;
+
+/** Options shown per choice on an army's page, each used in at least {@link MIN_USAGE_SHARE} of its battles */
+const MAX_USAGE_ITEMS = 5;
+const MIN_USAGE_SHARE = 0.01;
+
+/** Days each point of an army's usage over time covers, enough to even out days with few battles (see {@link rollingShare}) */
+const USAGE_ROLLING_DAYS = 7;
+
+/**
+ * Battles a town hall needs over those days for usage over time to start (see {@link rollingShare}).
+ *
+ * The smallest town hall collects ~1,500 a week, so this only leaves out days when collection is starting.
+ */
+const MIN_USAGE_TOWN_HALL_BATTLES = 500;
+
 /**
  * Live Meta API, dealing with armies made from collected API battles (i.e. `armies.source = 'api'`).
  */
@@ -133,6 +177,10 @@ export class LiveMetaAPI {
 
 	private server: Server;
 	private log: Logger;
+	/** Stats of listed armies by army ID, computed by every listing run (see {@link updateListedArmies}) */
+	private listedArmyStats = new Map<number, LiveMetaArmyStats>();
+	/** Stats of other API armies (e.g. retired) by army ID, computed when first viewed (see {@link getArmyStats}) */
+	private armyStatsCache = new Map<number, { stats: Promise<LiveMetaArmyStats | null>; at: number }>();
 	/**
 	 * Runs are queued one after another, as overlapping runs would race and risk creating an army twice
 	 */
@@ -361,31 +409,175 @@ export class LiveMetaAPI {
 	 * @returns Recommended army, or null when no battle gives a valid army (or there are none)
 	 */
 	public async getRecommendedArmy(score: ArchetypeScore, now = new Date()): Promise<RecommendedArmy | null> {
-		const { gameData } = this.server;
+		const battles = await this.getCountedBattles([score.archetypeId], now);
+		const analysis = this.analyseArchetype(score.townHall, battles.get(score.archetypeId) ?? []);
+		return this.pickRecommendedArmy(score.archetypeId, score.townHall, analysis);
+	}
 
-		// Newest first, for ties to go to the newest (see `recommendBattles`)
-		const { rows } = await sql<{ shareCode: string; stars: number; attackerTag: string }>`
+	/**
+	 * Stats of an API army's battles for its page, from its archetype's battles that count (see {@link countedBattles}).
+	 *
+	 * Computing them parses every battle's share code, which is slow for popular armies, so listed armies' are computed
+	 * by every listing run (see {@link updateListedArmies}). Others' (e.g. retired) are computed when first viewed,
+	 * and cached until the next listing run (or {@link ARMY_STATS_TTL}).
+	 *
+	 * @returns null if it isn't an API army
+	 */
+	public async getArmyStats(armyId: number, now = new Date()): Promise<LiveMetaArmyStats | null> {
+		const listed = this.listedArmyStats.get(armyId);
+		if (listed) {
+			return listed;
+		}
+
+		const cached = this.armyStatsCache.get(armyId);
+		if (cached && now.getTime() - cached.at < ARMY_STATS_TTL) {
+			return cached.stats;
+		}
+
+		// Cached while in progress, so views at the same time compute them once
+		const stats = this.computeArmyStats(armyId, now);
+		const entry = { stats, at: +now };
+		this.armyStatsCache.set(armyId, entry);
+		stats.catch(() => {
+			if (this.armyStatsCache.get(armyId) === entry) {
+				this.armyStatsCache.delete(armyId);
+			}
+		});
+		return stats;
+	}
+
+	private async computeArmyStats(armyId: number, now: Date): Promise<LiveMetaArmyStats | null> {
+		const archetype = await this.armyStatsArchetypes().where('ar.armyId', '=', armyId).executeTakeFirst();
+		if (!archetype) {
+			return null;
+		}
+		const [battlesByArchetype, usageByArchetype, totals] = await Promise.all([
+			this.getCountedBattles([archetype.id], now),
+			this.getDailyUsage([archetype], now),
+			this.getTownHallTotals([archetype.townHall]),
+		]);
+		const battles = battlesByArchetype.get(archetype.id) ?? [];
+		const analysis = this.analyseArchetype(archetype.townHall, battles);
+		return this.buildArmyStats(archetype, battles, analysis, usageByArchetype.get(archetype.id) ?? [], totals.get(archetype.townHall));
+	}
+
+	/**
+	 * Archetypes with what their army stats need (see {@link buildArmyStats}).
+	 */
+	private armyStatsArchetypes() {
+		return this.server.db
+			.selectFrom('api_archetypes as ar')
+			.leftJoin('api_archetype_scores as s', 's.archetypeId', 'ar.id')
+			.select(['ar.id', 'ar.townHall', 'ar.status', 'ar.statusChangedAt', 'ar.firstListedAt', 's.rank']);
+	}
+
+	/**
+	 * The battles that count (see {@link countedBattles}) of each of the given archetypes, newest first.
+	 *
+	 * NOTE: in one query, as one per archetype was several times slower (most read much of the window anyway).
+	 */
+	private async getCountedBattles(archetypeIds: number[], now: Date) {
+		const byArchetype = new Map<number, CountedBattle[]>(archetypeIds.map((id) => [id, []]));
+		if (!archetypeIds.length) {
+			return byArchetype;
+		}
+
+		const { rows } = await sql<CountedBattle>`
 			SELECT
+				archetypeId,
 				shareCode,
 				stars,
-				attackerTag
-			FROM ${countedBattles(this.config, now, score.archetypeId)}
-			ORDER BY battleAt DESC
+				destruction,
+				durationSec,
+				attackerTag,
+				defenderTh
+			FROM ${countedBattles(this.config, now, archetypeIds)}
+			ORDER BY archetypeId, battleAt DESC
 		`.execute(this.server.db);
 
-		const battles = rows.flatMap((row) => {
-			const parsedCode = parseShareCode(row.shareCode);
-			const { army } = resolveShareCode(parsedCode, gameData);
-			return army ? [{ ...row, army }] : [];
-		});
+		for (const row of rows) {
+			byArchetype.get(row.archetypeId)?.push(row);
+		}
+		return byArchetype;
+	}
 
-		const choices = analyseChoices(battles, score.townHall, gameData, this.config);
-		const recommended = recommendBattles(battles, choices, score.townHall, gameData);
+	/**
+	 * Each given archetype's share of its town hall's battles for every day of the window ending a day ago (fewer, or none, while its town hall has few battles), oldest first.
+	 * Each day's share is over the {@link USAGE_ROLLING_DAYS} days up to it (see {@link rollingShare}).
+	 *
+	 * A share rather than its battles per day, as those follow how many battles were collected that day (e.g. players
+	 * tracked, or an outage) far more than how much the army is used.
+	 *
+	 * Over every battle that would count before `maxBattlesPerPlayer`, as the cap keeps each player's most recent, so older days would look
+	 * emptier than they were. And ending a day ago, as the latest day is never complete (players are polled up to a day apart).
+	 */
+	private async getDailyUsage(archetypes: { id: number; townHall: number }[], now: Date) {
+		const usage = new Map<number, number[]>();
+		if (!archetypes.length) {
+			return usage;
+		}
+
+		// With the days before the window that its first days' shares are over
+		const days = this.config.windowDays + USAGE_ROLLING_DAYS - 1;
+		const end = new Date(+now - DAY);
+		const start = +end - days * DAY;
+		const townHalls = [...new Set(archetypes.map((archetype) => archetype.townHall))];
+		const { rows } = await sql<{ townHall: number; archetypeId: number; day: number | string; battles: number | string }>`
+			SELECT
+				attackerTh AS townHall,
+				archetypeId,
+				FLOOR((UNIX_TIMESTAMP(battleAt) - ${start / 1000}) / 86400) AS day,
+				COUNT(*) AS battles
+			FROM api_battles
+			WHERE ${proBattles({ ...this.config, windowDays: days }, end)}
+				AND attackerTh IN (${sql.join(townHalls)})
+			GROUP BY attackerTh, archetypeId, day
+		`.execute(this.server.db);
+
+		const emptyDays = () => Array.from({ length: days }, () => 0);
+		const byArchetype = new Map<number, number[]>();
+		const byTownHall = new Map<number, number[]>();
+		for (const row of rows) {
+			// NOTE: FLOOR and COUNT can come back as strings
+			const day = +row.day;
+			if (day >= 0 && day < days) {
+				byArchetype.getOrInsertComputed(row.archetypeId, emptyDays)[day] += +row.battles;
+				byTownHall.getOrInsertComputed(row.townHall, emptyDays)[day] += +row.battles;
+			}
+		}
+
+		for (const { id, townHall } of archetypes) {
+			const townHallDays = byTownHall.get(townHall) ?? emptyDays();
+			usage.set(id, rollingShare(byArchetype.get(id) ?? emptyDays(), townHallDays, USAGE_ROLLING_DAYS, MIN_USAGE_TOWN_HALL_BATTLES));
+		}
+		return usage;
+	}
+
+	/**
+	 * An archetype's battles with their armies parsed, and its choices (see {@link analyseChoices}), as both its stats and recommended army need.
+	 */
+	private analyseArchetype(townHall: number, battles: CountedBattle[]): ArchetypeAnalysis {
+		const { gameData } = this.server;
+		const resolved = battles.flatMap((battle) => {
+			const { army } = resolveShareCode(parseShareCode(battle.shareCode), gameData, townHall);
+			return army ? [{ ...battle, army }] : [];
+		});
+		return { battles: resolved, choices: analyseChoices(resolved, townHall, gameData, this.config) };
+	}
+
+	/**
+	 * See {@link getRecommendedArmy}.
+	 */
+	private pickRecommendedArmy(archetypeId: number, townHall: number, { battles, choices }: ArchetypeAnalysis): RecommendedArmy | null {
+		const { gameData } = this.server;
+
+		// Battles are newest first, for ties to go to the newest (see `recommendBattles`)
+		const recommended = recommendBattles(battles, choices, townHall, gameData);
 
 		for (const { army } of recommended.slice(0, MAX_RECOMMENDED_ATTEMPTS)) {
 			try {
 				const model = ArmyModel.fromResolvedShareCode(army, gameData);
-				model.townHall = score.townHall;
+				model.townHall = townHall;
 
 				const data = model.getSaveData();
 
@@ -394,15 +586,83 @@ export class LiveMetaAPI {
 
 				return { model: validateArmy(data, gameData), shareCode: army };
 			} catch (err) {
-				this.log.debug(`Skipping a recommended army for archetype ${score.archetypeId}:`, err);
+				this.log.debug(`Skipping a recommended army for archetype ${archetypeId}:`, err);
 			}
 		}
 
 		if (battles.length) {
-			this.log.warn(`No valid recommended army for archetype ${score.archetypeId}`);
+			this.log.warn(`No valid recommended army for archetype ${archetypeId}`);
 		}
 
 		return null;
+	}
+
+	/**
+	 * See {@link getArmyStats}.
+	 */
+	private buildArmyStats(
+		archetype: ArmyStatsArchetype,
+		battles: CountedBattle[],
+		{ choices }: ArchetypeAnalysis,
+		dailyUsage: number[],
+		townHallTotals: TownHallTotals | undefined
+	): LiveMetaArmyStats {
+		const { windowDays, maxListSize, minStatBattles, maxBattlesPerPlayer } = this.config;
+
+		const players = new Set<string>();
+		const sameTownHall = { battles: 0, threeStars: 0 };
+		let threeStars = 0;
+		let stars = 0;
+		let destruction = 0;
+		let duration = 0;
+		for (const battle of battles) {
+			players.add(battle.attackerTag);
+			threeStars += battle.stars === 3 ? 1 : 0;
+			// Counted battles are never against a lower town hall, so the rest are against higher ones
+			if (battle.defenderTh === archetype.townHall) {
+				sameTownHall.battles++;
+				sameTownHall.threeStars += battle.stars === 3 ? 1 : 0;
+			}
+			stars += battle.stars;
+			destruction += battle.destruction;
+			duration += battle.durationSec;
+		}
+
+		const shownChoices = choices
+			.filter((choice) => isChoiceShown(choice, battles.length, this.config))
+			.map((choice): LiveMetaChoice => {
+				// Only the most used few, but always with the pick (which may be less used, if it does better)
+				const shown = choice.options.filter((option) => option.battles >= choice.battles * MIN_USAGE_SHARE).slice(0, MAX_USAGE_ITEMS);
+				const pick = choice.options.find((option) => option.key === choice.pick);
+				const options = pick && !shown.includes(pick) ? [...shown, pick] : shown;
+				return { ...choice, options };
+			});
+
+		const total = battles.length;
+		return {
+			townHall: archetype.townHall,
+			status: archetype.status,
+			statusChangedAt: archetype.statusChangedAt,
+			firstListedAt: archetype.firstListedAt,
+			rank: archetype.rank ?? null,
+			maxListSize,
+			windowDays,
+			minStatBattles,
+			maxBattlesPerPlayer,
+			battles: total,
+			threeStars,
+			townHallThreeStarRate: townHallTotals?.threeStarRate ?? null,
+			// The totals are as of the last listing run, so an army with battles since could go over
+			usage: townHallTotals ? Math.min(1, total / townHallTotals.battles) : null,
+			legendLeague: this.isLegendLeague(archetype.townHall),
+			sameTownHall,
+			players: players.size,
+			avgStars: total ? stars / total : 0,
+			avgDestruction: total ? destruction / total : 0,
+			avgDurationSec: total ? duration / total : 0,
+			dailyUsage,
+			choices: shownChoices,
+		};
 	}
 
 	private async list(now: Date): Promise<ListingRun> {
@@ -500,8 +760,9 @@ export class LiveMetaAPI {
 			}
 		}
 
-		await this.refreshListed(allScores, now, run);
+		await this.updateListedArmies(now, run);
 		await this.refreshSummary(now);
+		this.armyStatsCache.clear();
 
 		const t1 = performance.now();
 		run.durationMs = t1 - t0;
@@ -571,37 +832,64 @@ export class LiveMetaAPI {
 	}
 
 	/**
-	 * Refreshes the troops of listed armies not yet refreshed today (UTC), from their current recommended army.
+	 * Computes every listed army's page stats (see {@link getArmyStats}), replacing the last run's, and refreshes the troops
+	 * of those not yet refreshed today (UTC) from their current recommended army (those without one keep their troops).
 	 *
-	 * Armies without one (e.g. no battles in the window) keep their troops.
+	 * Both in one pass over the listed archetypes' battles, as both need every battle's share code parsing and the archetype's choices.
 	 */
-	private async refreshListed(scores: ArchetypeScore[], now: Date, run: ListingRun) {
+	private async updateListedArmies(now: Date, run: ListingRun) {
+		const t0 = performance.now();
+
 		const startOfDay = new Date(now);
 		startOfDay.setUTCHours(0, 0, 0, 0);
 
-		const due = await this.server.db
-			.selectFrom('api_archetypes as ar')
+		const archetypes = await this.armyStatsArchetypes()
 			.innerJoin('armies as a', 'a.id', 'ar.armyId')
 			.where('ar.status', '=', 'listed')
-			.where('a.updatedTime', '<', startOfDay)
-			.select(['ar.id'])
+			.select(['ar.signature', 'ar.customName', 'ar.armyId', 'a.updatedTime'])
+			.$narrowType<{ armyId: number }>()
 			.execute();
-		const archetypes = await this.getArchetypes(due.map((row) => row.id));
-		const scoresById = new Map(scores.map((score) => [score.archetypeId, score]));
+		const archetypeIds = archetypes.map((archetype) => archetype.id);
+		const [battlesByArchetype, usageByArchetype, totals] = await Promise.all([
+			this.getCountedBattles(archetypeIds, now),
+			this.getDailyUsage(archetypes, now),
+			this.getTownHallTotals(archetypes.map((archetype) => archetype.townHall)),
+		]);
 
-		for (const archetype of archetypes.values()) {
-			const score = scoresById.get(archetype.id);
+		const stats = new Map<number, LiveMetaArmyStats>();
+		for (const archetype of archetypes) {
+			// Give other requests some breathing room
+			await setImmediate();
 
-			const recommended = score ? await this.getRecommendedArmy(score, now) : null;
-			if (!recommended) {
+			const battles = battlesByArchetype.get(archetype.id) ?? [];
+			// Done with, so it can be freed as the pass goes
+			battlesByArchetype.delete(archetype.id);
+
+			const analysis = this.analyseArchetype(archetype.townHall, battles);
+			const dailyUsage = usageByArchetype.get(archetype.id) ?? [];
+			stats.set(archetype.armyId, this.buildArmyStats(archetype, battles, analysis, dailyUsage, totals.get(archetype.townHall)));
+
+			const due = archetype.updatedTime !== null && archetype.updatedTime < startOfDay;
+			if (!due) {
 				continue;
 			}
-
-			await this.server.db.transaction().execute(async (tx) => {
-				await this.saveArmy(tx, archetype, recommended, now, run);
-			});
-			run.refreshed.push(archetype.id);
+			try {
+				const recommended = this.pickRecommendedArmy(archetype.id, archetype.townHall, analysis);
+				if (!recommended) {
+					continue;
+				}
+				await this.server.db.transaction().execute(async (tx) => {
+					await this.saveArmy(tx, archetype, recommended, now, run);
+				});
+				run.refreshed.push(archetype.id);
+			} catch (err) {
+				this.log.error(`Failed to refresh archetype ${archetype.id}:`, err);
+			}
 		}
+		this.listedArmyStats = stats;
+
+		const duration = formatDuration(performance.now() - t0);
+		this.log.info(`Computed stats of ${stats.size} listed armies (refreshing ${run.refreshed.length}) in ${duration}`);
 	}
 
 	/**
@@ -720,11 +1008,48 @@ export class LiveMetaAPI {
 }
 
 /**
- * The battles that count, as a derived table to select from - the window's "pro" battles (see {@link proBattles}),
- * at most `maxBattlesPerPlayer` per player and archetype (their most recent), optionally of one archetype only.
+ * Whether a choice is shown on an army's page:
+ * - it has at least `minStatBattles` battles
+ * - if it's a hero's (equipment or pet), the hero is used in at least {@link MIN_USAGE_SHARE} of the army's battles
+ *   - Otherwise, a hero swapped in by a few players gets its own choices, while the hero set options (which leave out rarely used ones) don't show it.
  */
-function countedBattles(config: LiveMetaConfig, now: Date, archetypeId?: number) {
-	const ofArchetype = archetypeId === undefined ? sql`` : sql`AND archetypeId = ${archetypeId}`;
+export function isChoiceShown(choice: Pick<ArmyChoice, 'key' | 'battles'>, armyBattles: number, config: Pick<LiveMetaConfig, 'minStatBattles'>) {
+	const isHeroChoice = choice.key.startsWith('equipment:') || choice.key.startsWith('pet:');
+	return choice.battles >= config.minStatBattles && (!isHeroChoice || choice.battles >= armyBattles * MIN_USAGE_SHARE);
+}
+
+/**
+ * `part`'s share of `whole` (0 to 1) for each day, each over the `days` days up to and including it.
+ *
+ * Over several days so that days with few battles don't swing it, e.g. 3 of 10 one day, then 30 of 60 the next.
+ *
+ * Starts at the first day `whole` has at least `minWhole` over its days (so it can be shorter than them, or empty), as a share
+ * of very little says nothing, e.g. the first days battles are collected for a town hall. After that, a day's share is 0 when `whole` has nothing over its days.
+ *
+ * @param part per day, oldest first
+ * @param whole per day, oldest first (the same days as `part`)
+ */
+export function rollingShare(part: number[], whole: number[], days: number, minWhole = 0): number[] {
+	const shares: number[] = [];
+	let partSum = 0;
+	let wholeSum = 0;
+	for (let day = 0; day < part.length; day++) {
+		partSum += part[day] - (part[day - days] ?? 0);
+		wholeSum += whole[day] - (whole[day - days] ?? 0);
+		const started = shares.length > 0 || wholeSum >= minWhole;
+		if (day >= days - 1 && started) {
+			shares.push(wholeSum > 0 ? partSum / wholeSum : 0);
+		}
+	}
+	return shares;
+}
+
+/**
+ * The battles that count, as a derived table to select from - the window's "pro" battles (see {@link proBattles}),
+ * at most `maxBattlesPerPlayer` per player and archetype (their most recent), optionally of some archetypes only.
+ */
+function countedBattles(config: LiveMetaConfig, now: Date, archetypeIds?: number[]) {
+	const ofArchetype = archetypeIds === undefined ? sql`` : sql`AND archetypeId IN (${archetypeIds.length ? sql.join(archetypeIds) : sql`NULL`})`;
 	return sql`(
 		SELECT * FROM (
 			SELECT

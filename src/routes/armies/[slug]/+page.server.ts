@@ -1,5 +1,7 @@
 import { error } from '@sveltejs/kit';
 import z from 'zod';
+import { ArmyModel } from '#models/Army.svelte.ts';
+import { armyOptions } from '#server/clash/armyChoices.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (req) => {
@@ -11,5 +13,8 @@ export const load: PageServerLoad = async (req) => {
 		return error(404);
 	}
 
-	return { army };
+	const liveMeta = army.source === 'api' ? await server.liveMeta.getArmyStats(army.id) : null;
+	const liveMetaArmyOptions = liveMeta ? armyOptions(new ArmyModel(server.gameData, army).toResolvedShareCode(), army.townHall, server.gameData) : null;
+
+	return { army, liveMeta, liveMetaArmyOptions };
 };

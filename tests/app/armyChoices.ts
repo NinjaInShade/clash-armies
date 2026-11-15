@@ -1,8 +1,11 @@
 import { describe, it, beforeAll, afterAll } from 'vitest';
+import { ArmyModel } from '#models/Army.svelte.ts';
+import { isChoiceShown } from '#server/api/LiveMetaAPI.ts';
 import { Server } from '#server/api/Server.ts';
 import { DEFAULT_API_ARMY_CONFIG } from '#server/clash/archetypeScoring.ts';
 import {
 	analyseChoices,
+	armyOptions,
 	hasFullCastleSpells,
 	hasFullHeroes,
 	hasNearFullTroops,
@@ -229,10 +232,41 @@ describe('Army choices', function () {
 			assert.isEmpty(petKeys(13));
 		});
 
+		it("should only show the choices of heroes used in enough of the army's battles", function () {
+			const config = { minStatBattles: 20 };
+			// 76 of 20,952 battles (0.4%), i.e. a hero a few players swap in, which no shown hero set has
+			assert.isFalse(isChoiceShown({ key: 'equipment:Royal Champion', battles: 76 }, 20_952, config));
+			assert.isFalse(isChoiceShown({ key: 'pet:Royal Champion', battles: 76 }, 20_952, config));
+			assert.isTrue(isChoiceShown({ key: 'equipment:Royal Champion', battles: 210 }, 20_952, config), '1%');
+			// Others only need enough battles, as they're judged on some battles only (e.g. spells on those casting every spell)
+			assert.isTrue(isChoiceShown({ key: 'spells', battles: 76 }, 20_952, config));
+			assert.isFalse(isChoiceShown({ key: 'spells', battles: 19 }, 20_952, config));
+		});
+
 		it('should keep a stable order: support troops, spells, siege, clan castle troops and spells, heroes, then per hero', function () {
 			const keys = analyseChoices(battles(ARMY_A, 1, 1), 18, server.gameData, CONFIG).map((choice) => choice.key);
 			assert.deepEqual(keys.slice(0, 6), ['troops', 'spells', 'siege', 'clanCastle', 'clanCastleSpells', 'heroes']);
 			assert.isTrue(keys.slice(6).every((key) => key.startsWith('equipment:') || key.startsWith('pet:')));
+		});
+	});
+
+	describe("An army's options", function () {
+		it('should give every option of an army, deployed in full or not', function () {
+			const options = armyOptions(battle(ARMY_A_FEW_SPELLS, 0).army, 18, server.gameData);
+			const byKey = new Map(analyseChoices([battle(ARMY_A, 0)], 18, server.gameData, CONFIG).map((choice) => [choice.key, choice.options[0].key]));
+
+			// A battle's spells are only known when every spell is cast, but a saved army is everything brought
+			assert.deepEqual(options.spells, [server.gameData.index.spells.byClashId(109)!.name]);
+			assert.deepEqual(options.siege, [byKey.get('siege')]);
+			assert.deepEqual(options['equipment:Barbarian King'], [byKey.get('equipment:Barbarian King')]);
+			assert.lengthOf(options.clanCastle, 2);
+		});
+
+		it('should give the same options for an army saved from a battle', function () {
+			const { army } = battle(ARMY_A, 0);
+			const model = ArmyModel.fromResolvedShareCode(army, server.gameData);
+			model.townHall = 18;
+			assert.deepEqual(armyOptions(model.toResolvedShareCode(), 18, server.gameData), armyOptions(army, 18, server.gameData));
 		});
 	});
 

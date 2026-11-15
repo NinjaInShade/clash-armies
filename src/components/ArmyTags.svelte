@@ -4,21 +4,26 @@
 
 	type Props = {
 		model: ArmyModel;
+		style?: string;
 		tagStyle?: string;
 	};
-	const { model, tagStyle }: Props = $props();
+	const { model, style, tagStyle }: Props = $props();
+
+	const tags = $derived(getTags(model));
 </script>
 
-<ul class="tags">
-	{#each getTags(model) as tag (tag)}
-		<li style={tagStyle} class={tag.colour ?? 'orange'}>
-			{#if tag.icon}
-				<tag.icon></tag.icon>
-			{/if}
-			{tag.label}
-		</li>
-	{/each}
-</ul>
+{#if tags.length}
+	<ul class="tags" {style}>
+		{#each tags as tag (tag)}
+			<li style={tagStyle} class={tag.colour ?? 'orange'}>
+				{#if tag.icon}
+					<tag.icon></tag.icon>
+				{/if}
+				{tag.label}
+			</li>
+		{/each}
+	</ul>
+{/if}
 
 <style>
 	.tags {

@@ -87,7 +87,7 @@ export function analyseChoices(battles: ChoiceBattle[], townHall: number, gameDa
 	const counts = new Map<string, { battles: number; multiple: boolean; options: Map<string, OptionCounts> }>();
 
 	for (const battle of battles) {
-		const options = battleOptions(battle, thData, gameData);
+		const options = battleOptions(battle.army, thData, gameData);
 		const threeStar = battle.stars === 3;
 
 		for (const [choiceKey, battleChoiceOptions] of options) {
@@ -188,7 +188,7 @@ export function recommendBattles<T extends ChoiceBattle>(battles: T[], choices: 
 	const matches = (battle: T) => {
 		let main = 0;
 		let total = 0;
-		const options = battleOptions(battle, thData, gameData);
+		const options = battleOptions(battle.army, thData, gameData);
 		for (const [choiceKey, battleChoiceOptions] of options) {
 			const pick = picks.get(choiceKey)!;
 			if (picks.has(choiceKey) && battleChoiceOptions.some((option) => option.key === pick)) {
@@ -324,9 +324,21 @@ export function byClosestToAverage<T extends { army: ResolvedShareCode }>(battle
 }
 
 /**
- * The option a battle took for each choice that applies to it (several for clan castle units).
+ * The option of each choice an army takes, keyed by choice key (several for clan castle units), e.g. to tell which option the army shown uses.
+ *
+ * Unlike a battle's (see {@link battleOptions}), every choice the army has counts, deployed in full or not, as a saved army is everything brought.
  */
-function battleOptions(battle: ChoiceBattle, thData: TownHall | undefined, gameData: StaticGameData) {
+export function armyOptions(army: ResolvedShareCode, townHall: number, gameData: StaticGameData): Record<string, string[]> {
+	const options = battleOptions(army, gameData.index.townHalls.byLevel(townHall), gameData, false);
+	return Object.fromEntries(Array.from(options, ([choiceKey, choiceOptions]) => [choiceKey, choiceOptions.map((option) => option.key)]));
+}
+
+/**
+ * The option a battle took for each choice that applies to it (several for clan castle units).
+ *
+ * @param requireFull whether choices a quick win can leave out (e.g. spells) only apply when deployed in full, as only then is the battle's option known
+ */
+function battleOptions(army: ResolvedShareCode, thData: TownHall | undefined, gameData: StaticGameData, requireFull = true) {
 	const options = new Map<string, Pick<ChoiceOption, 'key' | 'names'>[]>();
 
 	/** An option of the given names, labelled by joining them, e.g. "Spiky Ball + Snake Bracelet" */
@@ -335,22 +347,22 @@ function battleOptions(battle: ChoiceBattle, thData: TownHall | undefined, gameD
 	};
 
 	// A quick win can leave support troops out, making fewer look better (as with spells)
-	if (thData && hasFullTroops(battle.army, thData)) {
-		const troops = supportTroops(battle.army, thData).flatMap((clashId) => gameData.index.troops.byClashId(clashId)?.name ?? []);
+	if (thData && (!requireFull || hasFullTroops(army, thData))) {
+		const troops = supportTroops(army, thData).flatMap((clashId) => gameData.index.troops.byClashId(clashId)?.name ?? []);
 		options.set('troops', [set(troops)]);
 	}
 
-	if (thData && hasFullHeroes(battle.army, thData)) {
-		const heroNames = new Set(battle.army.heroes.map((hero) => hero.info.name));
+	if (thData && (!requireFull || hasFullHeroes(army, thData))) {
+		const heroNames = new Set(army.heroes.map((hero) => hero.info.name));
 		options.set('heroes', [set(gameData.index.heroes.names.filter((name) => heroNames.has(name)))]);
 	}
 
-	if (thData && hasFullSpells(battle.army, thData)) {
-		const spells = spellSet(battle.army).flatMap((clashId) => gameData.index.spells.byClashId(clashId)?.name ?? []);
+	if (thData && (!requireFull || hasFullSpells(army, thData))) {
+		const spells = spellSet(army).flatMap((clashId) => gameData.index.spells.byClashId(clashId)?.name ?? []);
 		options.set('spells', [set(spells)]);
 	}
 
-	for (const hero of battle.army.heroes) {
+	for (const hero of army.heroes) {
 		const equipment = hero.equipment.map((eq) => eq.name).toSorted();
 		options.set(`equipment:${hero.info.name}`, [set(equipment)]);
 		// Not before pets are unlocked, or every battle would count as "None"
@@ -360,15 +372,15 @@ function battleOptions(battle: ChoiceBattle, thData: TownHall | undefined, gameD
 	}
 
 	// Where it's carried doesn't change how it's used, so the army camp and clan castle count as the same option
-	const siege = battle.army.units.find((u) => u.info.type === 'Siege') ?? battle.army.ccUnits.find((u) => u.info.type === 'Siege');
+	const siege = army.units.find((u) => u.info.type === 'Siege') ?? army.ccUnits.find((u) => u.info.type === 'Siege');
 	options.set('siege', [set(siege ? [siege.info.name] : [])]);
 
-	const castleTroops = Array.from(new Set(battle.army.ccUnits.filter((u) => u.info.type === 'Troop').map((u) => u.info.name)));
+	const castleTroops = Array.from(new Set(army.ccUnits.filter((u) => u.info.type === 'Troop').map((u) => u.info.name)));
 	options.set('clanCastle', castleTroops.length ? castleTroops.map((name) => set([name])) : [set([])]);
 
 	// Not before clan castle spells are unlocked, or every battle would count as "None"
-	if (thData && thData.ccSpellCapacity > 0 && hasFullCastleSpells(battle.army, thData)) {
-		const castleSpells = Array.from(new Set(battle.army.ccUnits.filter((u) => u.info.type === 'Spell').map((u) => u.info.name)));
+	if (thData && thData.ccSpellCapacity > 0 && (!requireFull || hasFullCastleSpells(army, thData))) {
+		const castleSpells = Array.from(new Set(army.ccUnits.filter((u) => u.info.type === 'Spell').map((u) => u.info.name)));
 		options.set(
 			'clanCastleSpells',
 			castleSpells.map((name) => set([name]))

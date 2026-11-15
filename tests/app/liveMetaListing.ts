@@ -1,10 +1,11 @@
 import { describe, it, beforeAll, afterAll } from 'vitest';
+import { rollingShare } from '#server/api/LiveMetaAPI.ts';
 import { Server } from '#server/api/Server.ts';
 import { SYSTEM_USER } from '#server/api/UserAPI.ts';
 import { DEFAULT_API_ARMY_CONFIG, type LiveMetaConfig } from '#server/clash/archetypeScoring.ts';
 import { db } from '#server/db.ts';
 import { analyseShareCode, apiArmyName, parseShareCode, resolveShareCode } from '#shared/shareCode.ts';
-import { DAY, HOUR } from '#shared/utils.ts';
+import { DAY, HOUR, MINUTE } from '#shared/utils.ts';
 import { assert, createReq, createUsers, USER } from '../testutil';
 
 type ArchetypeState = {
@@ -403,6 +404,63 @@ describe('Live meta listing', function () {
 			assert.deepEqual(run.skippedTownHalls, [18]);
 			assert.deepEqual(run.listed, [th17]);
 			assert.strictEqual((await state(th18)).status, 'candidate');
+		});
+	});
+
+	describe('Usage over time', function () {
+		it('should give a share over the days up to each day', function () {
+			// Over 3 days each, so 2 shorter
+			assert.deepEqual(rollingShare([1, 0, 2, 3, 0], [2, 0, 2, 6, 0], 3), [3 / 4, 5 / 8, 5 / 8]);
+			// A day with few battles doesn't swing it
+			assert.deepEqual(rollingShare([3, 30], [10, 60], 2), [33 / 70]);
+			// Nothing to be a share of
+			assert.deepEqual(rollingShare([0, 0, 1], [0, 0, 4], 2), [0, 1 / 4]);
+			// Starting once there's enough to be a share of (4 over 2 days), then carrying on whatever follows
+			assert.deepEqual(rollingShare([1, 1, 1, 0, 0], [1, 1, 3, 0, 0], 2, 4), [2 / 4, 1 / 3, 0]);
+			assert.deepEqual(rollingShare([1, 1], [1, 1], 2, 4), []);
+		});
+
+		it("should be of every battle, not just those within a player's cap, and leave out the latest (incomplete) day", async function () {
+			await cleanUp();
+
+			const t0 = at(DAY * 130);
+			const id = await createArchetype('daily');
+			const other = await createArchetype('daily-other');
+			const { maxBattlesPerPlayer } = server.liveMeta.config;
+
+			// 3 days ago, one player with more battles than counted, and 500 battles of another army
+			const battle = (archetypeId: number, attackerTag: string, i: number) => ({
+				attackerTag,
+				battleAt: new Date(+t0 - DAY * 3 - HOUR - i * MINUTE),
+				defenderTag: '#DEFENDER',
+				shareCode: ARMY_A,
+				troopHousing: analyseShareCode(ARMY_A, 18, server.gameData).troopHousing,
+				archetypeId,
+				attackerTh: 18,
+				defenderTh: 18,
+				leagueTier: 36,
+				battleType: 2,
+				stars: 3,
+				destruction: 100,
+				durationSec: 120,
+			});
+			const rows = [
+				...Array.from({ length: maxBattlesPerPlayer + 2 }, (_, i) => battle(id, '#DAILY', i)),
+				...Array.from({ length: 500 }, (_, i) => battle(other, `#OTHER${i}`, i)),
+			];
+			await server.db.insertInto('api_battles').values(rows).execute();
+			// Then a few battles by others within the last day
+			await addBattles(id, t0, 4);
+			await heartbeat(t0);
+
+			await server.liveMeta.runListing(t0);
+			const stats = await server.liveMeta.getArmyStats((await state(id)).armyId!, t0);
+
+			assert.strictEqual(stats!.battles, maxBattlesPerPlayer + 4, 'the stats are over the counted battles');
+			// The window ends a day ago, so 3 days ago is its third last day, which the days since are still over.
+			// It starts there, as the town hall had too few battles before to give a share
+			const share = (maxBattlesPerPlayer + 2) / (maxBattlesPerPlayer + 502);
+			assert.deepEqual(stats!.dailyUsage, [share, share, share]);
 		});
 	});
 });

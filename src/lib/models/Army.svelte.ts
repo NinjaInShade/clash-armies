@@ -56,31 +56,82 @@ export type Army = {
 	votes: number;
 	userVote: number;
 	userBookmarked: boolean;
-	/** Live meta stats, for API armies on live meta listings (see `LiveMetaAPI.getListing`) */
+	/** Live meta stats for its card, for API armies on live meta listings (see `LiveMetaAPI.getListing`) */
 	listingStats?: LiveMetaListingStats;
 };
 /**
- * Live meta stats of an API army (its whole archetype's, which is what its rank is based on).
+ * The live meta stats an API army's card shows, for armies on live meta listings.
+ *
+ * A summary of its {@link LiveMetaArmyStats} (which its page shows), but from its archetype's score of the last listing run.
  */
-export type LiveMetaListingStats = {
+export type LiveMetaListingStats = Pick<LiveMetaArmyStats, 'battles' | 'players' | 'avgDestruction' | 'legendLeague'> & {
 	/** 1 is the best of its town hall */
 	rank: number;
-	battles: number;
 	/** 0 to 1 */
 	threeStarRate: number;
 	/** Its town hall's 3-star rate, over every counted battle of that town hall (0 to 1), which says how good `threeStarRate` is */
 	townHallThreeStarRate: number;
-	/** Average destruction percentage (0 to 100) */
-	avgDestruction: number;
+	/** Whether it has the most battles of its town hall's ranked armies (i.e. its usage, which the rank doesn't consider) */
+	mostUsed: boolean;
+};
+/**
+ * Everything an API army's page shows about its battles (see `LiveMetaAPI.getArmyStats`), computed from the battles themselves.
+ *
+ * Its cards show a summary instead, see {@link LiveMetaListingStats}.
+ *
+ * NOTE: every count is over the window's pro battles of the whole archetype (which is what its rank is based on), unless it says otherwise.
+ */
+export type LiveMetaArmyStats = {
+	townHall: number;
+	status: 'candidate' | 'listed' | 'retired';
+	statusChangedAt: Date;
+	firstListedAt: Date | null;
+	/** 1 is the best of its town hall, null when ineligible (or without battles in the window) */
+	rank: number | null;
+	maxListSize: number;
+	windowDays: number;
+	/** Choices on fewer battles than this are left out */
+	minStatBattles: number;
+	/** Battles counted per player (their most recent), see `LiveMetaConfig.maxBattlesPerPlayer` */
+	maxBattlesPerPlayer: number;
+	battles: number;
+	threeStars: number;
+	/** Its town hall's 3-star rate, over every counted battle of that town hall (0 to 1) - null when it has none */
+	townHallThreeStarRate: number | null;
+	/** Its share of its town hall's counted battles (0 to 1) - null when the town hall has none */
+	usage: number | null;
 	/**
 	 * Whether its battles are all from Legend League (i.e. its town hall only counts battles there, see `proTierFloors`).
 	 *
 	 * Said beside the 3-star rate, as 3 stars are much harder to get there, so a rate looks low without it.
 	 */
 	legendLeague: boolean;
+	/** Its battles against its own town hall */
+	sameTownHall: { battles: number; threeStars: number };
 	players: number;
-	/** Whether it has the most battles of its town hall's ranked armies (i.e. its usage, which the rank doesn't consider) */
-	mostUsed: boolean;
+	avgStars: number;
+	/** Average destruction percentage (0 to 100) */
+	avgDestruction: number;
+	avgDurationSec: number;
+	/** Its share of its town hall's battles (0 to 1) for each day of the window, oldest first, each over the week up to that day (fewer days, or none, while its town hall has few battles) */
+	dailyUsage: number[];
+	/** In a stable order (support troops, spells, siege, clan castle troops and spells, heroes, then per hero equipment and pet), only those on `minStatBattles` or more */
+	choices: LiveMetaChoice[];
+};
+/**
+ * A part of an army players pick per battle, e.g. a hero's equipment (see `analyseChoices`).
+ */
+export type LiveMetaChoice = {
+	/** e.g. "troops", "heroes", "spells", "equipment:Barbarian King", "pet:Barbarian King", "siege", "clanCastle" or "clanCastleSpells" */
+	key: string;
+	/** Battles the choice applies to, e.g. those using the hero, or (for heroes and spells) deploying every one */
+	battles: number;
+	/** Most used first, only the most used few (always including the pick) */
+	options: { key: string; names: string[]; battles: number; threeStars: number; players: number }[];
+	/** The recommended option, null for clan castle troops (which aren't picked) */
+	pick: string | null;
+	/** Whether a battle can have several options at once (clan castle troops), so options don't add up to `battles` */
+	multiple: boolean;
 };
 export type ArmyGuide = {
 	id: number;
@@ -370,6 +421,29 @@ export class ArmyModel {
 			housingSpace: UnitModel.getHousingSpace(unit.info, unit.home, this.townHall, this.gameData),
 		}));
 		return signature({ units }, this.thData);
+	}
+
+	/**
+	 * This army as a resolved share code, e.g. to compare it with battles (the reverse of {@link fromResolvedShareCode}).
+	 */
+	public toResolvedShareCode(): ResolvedShareCode {
+		const resolveUnits = (units: UnitModel[]) => {
+			return units.map((unit) => ({
+				info: unit.info,
+				amount: unit.amount,
+				housingSpace: UnitModel.getHousingSpace(unit.info, unit.home, this.townHall, this.gameData),
+			}));
+		};
+		const heroes = this.gameData.index.heroes.names.flatMap((name) => {
+			const info = this.gameData.index.heroes.byName(name);
+			if (!info || !this.hasHero(name)) {
+				return [];
+			}
+			const pet = this.pets.find((pet) => pet.hero === name)?.info ?? null;
+			const equipment = this.equipment.filter((eq) => eq.info.hero === name).map((eq) => eq.info);
+			return [{ info, mode: null, pet, equipment }];
+		});
+		return { heroes, units: resolveUnits(this.units), ccUnits: resolveUnits(this.ccUnits) };
 	}
 
 	public getStats() {

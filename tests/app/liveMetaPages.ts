@@ -5,7 +5,7 @@ import { Server } from '#server/api/Server.ts';
 import { DEFAULT_API_ARMY_CONFIG } from '#server/clash/archetypeScoring.ts';
 import { db } from '#server/db.ts';
 import { analyseShareCode } from '#shared/shareCode.ts';
-import { HOUR } from '#shared/utils.ts';
+import { DAY, HOUR } from '#shared/utils.ts';
 import { assert, createReq, createUsers, makeData, USER } from '../testutil';
 
 // A real TH18 army
@@ -41,7 +41,8 @@ describe('Live meta pages', function () {
 			battleIndex++;
 			return {
 				attackerTag: `#PAGES${battleIndex}`,
-				battleAt: new Date(+NOW - HOUR - i * 1000),
+				// Over a day ago, as battles per day leave out the latest (incomplete) day
+				battleAt: new Date(+NOW - DAY - HOUR - i * 1000),
 				defenderTag: '#DEFENDER',
 				shareCode,
 				troopHousing: analyseShareCode(shareCode, 18, server.gameData).troopHousing,
@@ -212,6 +213,22 @@ describe('Live meta pages', function () {
 		}
 	});
 
+	it("should say when a town hall's battles are all from Legend League", async function () {
+		const config = server.liveMeta.config;
+		// Every battle here is at Legend I (tier 36), so they all still count
+		server.liveMeta.config = { ...config, proTierFloors: { 18: 36 } };
+		try {
+			await server.liveMeta.runListing(NOW);
+			const { armies } = await server.liveMeta.getListing(req, { townHall: 18 });
+			assert.isTrue(armies.every((army) => army.listingStats?.legendLeague));
+			const stats = await server.liveMeta.getArmyStats(await armyIdOf(first), NOW);
+			assert.isTrue(stats?.legendLeague);
+		} finally {
+			server.liveMeta.config = config;
+			await server.liveMeta.runListing(NOW);
+		}
+	});
+
 	it('should summarise the town halls with listings, what their armies use, and the battles this week', async function () {
 		const { townHalls, used, battlesThisWeek } = server.liveMeta.summary;
 		assert.deepEqual(townHalls, [18]);
@@ -260,5 +277,120 @@ describe('Live meta pages', function () {
 			armies.map((army) => army.id),
 			[firstArmyId]
 		);
+	});
+
+	describe('Army stats', function () {
+		it('should split out the battles against its own town hall from those against higher ones', async function () {
+			// Against a higher town hall, none 3-starred
+			await addBattles(first, 5, 0, ARMY, 19);
+			try {
+				await server.liveMeta.runListing(NOW);
+				const stats = await server.liveMeta.getArmyStats(await armyIdOf(first), NOW);
+				assert.include(stats, { battles: 28, threeStars: 23 });
+				assert.deepEqual(stats!.sameTownHall, { battles: 23, threeStars: 23 });
+				assert.strictEqual(stats!.townHallThreeStarRate, 48 / 68);
+			} finally {
+				await server.db.deleteFrom('api_battles').where('archetypeId', '=', first).where('defenderTh', '=', 19).execute();
+				await server.liveMeta.runListing(NOW);
+			}
+		});
+
+		it('should give the stats of an API army', async function () {
+			const stats = await server.liveMeta.getArmyStats(await armyIdOf(first), NOW);
+
+			assert.isNotNull(stats);
+			assert.include(stats, { townHall: 18, status: 'listed', rank: 1, battles: 23, threeStars: 23, players: 23, avgStars: 3 });
+			assert.strictEqual(stats!.townHallThreeStarRate, 48 / 63);
+			assert.strictEqual(stats!.usage, 23 / 63, "its share of the town hall's battles");
+			assert.isFalse(stats!.legendLeague);
+			assert.deepEqual(stats!.sameTownHall, { battles: 23, threeStars: 23 });
+
+			const { index } = server.gameData;
+			const choices = new Map(stats!.choices.map((choice) => [choice.key, choice]));
+			assert.deepEqual([...choices.keys()].slice(0, 6), ['troops', 'spells', 'siege', 'clanCastle', 'clanCastleSpells', 'heroes']);
+			assert.lengthOf(stats!.choices, 14);
+
+			// The most used, as the smaller set (also every battle 3-starred) is under minStatBattles
+			const spellSet = index.spells.byClashId(2)!.name;
+			assert.deepEqual(choices.get('spells'), {
+				key: 'spells',
+				battles: 23,
+				options: [
+					{ key: spellSet, names: [spellSet], battles: 20, threeStars: 20, players: 20 },
+					{ key: index.spells.byClashId(9)!.name, names: [index.spells.byClashId(9)!.name], battles: 3, threeStars: 3, players: 3 },
+				],
+				pick: spellSet,
+				multiple: false,
+			});
+
+			// Every battle is the same army, so each hero has one option, used in all of them
+			for (const hero of ['Barbarian King', 'Archer Queen', 'Grand Warden', 'Dragon Duke']) {
+				for (const kind of ['equipment', 'pet']) {
+					const choice = choices.get(`${kind}:${hero}`)!;
+					assert.strictEqual(choice.battles, 23);
+					assert.lengthOf(choice.options, 1);
+					assert.strictEqual(choice.pick, choice.options[0].key);
+				}
+			}
+			// Picked by name alone, wherever it's carried
+			assert.isDefined(index.sieges.byName(choices.get('siege')!.pick!));
+			for (const key of ['clanCastle', 'clanCastleSpells']) {
+				assert.isNull(choices.get(key)!.pick);
+				assert.isTrue(choices.get(key)!.multiple);
+			}
+		});
+
+		it('should leave out choices under minStatBattles', async function () {
+			const stats = await server.liveMeta.getArmyStats(await armyIdOf(second), NOW);
+			// 20 battles, the minimum
+			assert.lengthOf(stats!.choices, 14);
+
+			server.liveMeta.config.minStatBattles = 21;
+			await server.liveMeta.runListing(NOW);
+			const fewer = await server.liveMeta.getArmyStats(await armyIdOf(second), NOW);
+			server.liveMeta.config.minStatBattles = DEFAULT_API_ARMY_CONFIG.minStatBattles;
+			await server.liveMeta.runListing(NOW);
+
+			assert.deepEqual(fewer!.choices, []);
+		});
+
+		it("should compute listed armies' stats in the listing run", async function () {
+			const armyId = await armyIdOf(first);
+			const stats = await server.liveMeta.getArmyStats(armyId, NOW);
+			assert.strictEqual(await server.liveMeta.getArmyStats(armyId, NOW), stats);
+
+			// Not computed when viewed, so a new battle only shows after the next run
+			await addBattles(first, 1, 1);
+			const lateTag = `#PAGES${battleIndex}`;
+			assert.strictEqual(await server.liveMeta.getArmyStats(armyId, NOW), stats);
+
+			await server.liveMeta.runListing(NOW);
+			const next = await server.liveMeta.getArmyStats(armyId, NOW);
+			assert.strictEqual(next!.battles, stats!.battles + 1);
+
+			await server.db.deleteFrom('api_battles').where('attackerTag', '=', lateTag).execute();
+			await server.liveMeta.runListing(NOW);
+		});
+
+		it('should cache stats of armies that are not listed until the next listing run', async function () {
+			const armyId = await armyIdOf(first);
+			// As if a listing run retired it
+			await server.db.updateTable('api_archetypes').where('armyId', '=', armyId).set({ status: 'retired' }).execute();
+			server.liveMeta['listedArmyStats'].delete(armyId);
+			try {
+				// Views at the same time share one computation
+				const [stats, again] = await Promise.all([server.liveMeta.getArmyStats(armyId, NOW), server.liveMeta.getArmyStats(armyId, NOW)]);
+				assert.include(stats, { status: 'retired' });
+				assert.strictEqual(again, stats);
+				assert.strictEqual(await server.liveMeta.getArmyStats(armyId, NOW), stats);
+			} finally {
+				await server.db.updateTable('api_archetypes').where('armyId', '=', armyId).set({ status: 'listed' }).execute();
+				await server.liveMeta.runListing(NOW);
+			}
+		});
+
+		it('should give no stats for community armies', async function () {
+			assert.isNull(await server.liveMeta.getArmyStats(userArmyId, NOW));
+		});
 	});
 });

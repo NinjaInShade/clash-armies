@@ -4,8 +4,13 @@
 	import ImgArmyCamp from '#assets/ui/army-camp.webp';
 	import ImgBBDuel from '#assets/ui/bb-duel.webp';
 	import ImgClanCastle from '#assets/ui/clan-castle.webp';
+	import ImgLegends from '#assets/ui/legends.webp';
+	import ImgSpells from '#assets/ui/spells.webp';
 	import { bannerImgURL, thImgURL, heroImgURL } from '#client/assets.ts';
-	import { ArmyModel, type Army } from '#models/Army.svelte.ts';
+	import { formatDate } from '#client/liveMeta.ts';
+	import LiveMetaChoices from '#components/LiveMeta/LiveMetaChoices.svelte';
+	import LiveMetaStats from '#components/LiveMeta/LiveMetaStats.svelte';
+	import { ArmyModel, type Army, type LiveMetaArmyStats } from '#models/Army.svelte.ts';
 	import { YOUTUBE_URL_REGEX } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 	import CtxMenu from './ArmyActionsMenu.svelte';
@@ -15,6 +20,7 @@
 	import CommentsList from './CommentsList.svelte';
 	import GuideView from './GuideView.svelte';
 	import HeroDisplayFull from './HeroDisplayFull.svelte';
+	import InfoTooltip from './InfoTooltip.svelte';
 	import OpenInGameButton from './OpenInGameButton.svelte';
 	import AddComment from './SaveComment.svelte';
 	import ShareButton from './ShareButton.svelte';
@@ -22,8 +28,18 @@
 	import UnitTotals from './UnitTotals.svelte';
 	import Votes from './Votes.svelte';
 
-	type Props = { army: Army };
-	const { army }: Props = $props();
+	type Props = {
+		army: Army;
+		/**
+		 * Stats for API armies.
+		 *
+		 * If passed, switches to the live meta layout
+		 */
+		liveMeta?: LiveMetaArmyStats | null;
+		/** Which option of each live meta choice the army uses, by choice key */
+		liveMetaArmyOptions?: Record<string, string[]> | null;
+	};
+	const { army, liveMeta = null, liveMetaArmyOptions = null }: Props = $props();
 
 	const app = getContext<AppState>('app');
 	const model = $derived.by(() => {
@@ -33,6 +49,30 @@
 
 	const stats = $derived(model.getStats());
 	const heroes = $derived(app.gameData.index.heroes.names.filter((hero) => model.hasHero(hero)));
+
+	// Listed again after being retired
+	const isReturning = $derived.by(() => {
+		if (!liveMeta || liveMeta.status !== 'listed' || !liveMeta.firstListedAt) {
+			return false;
+		}
+		return liveMeta.firstListedAt < liveMeta.statusChangedAt;
+	});
+	const statusNote = $derived.by(() => {
+		if (!liveMeta) {
+			return null;
+		}
+		if (liveMeta.status === 'retired') {
+			return `Left the live meta on ${formatDate(liveMeta.statusChangedAt)}`;
+		}
+		if (liveMeta.status === 'listed' && (liveMeta.rank === null || liveMeta.rank > liveMeta.maxListSize)) {
+			return `Outside the top ${liveMeta.maxListSize} right now`;
+		}
+		if (isReturning) {
+			return `Back in the meta since ${formatDate(liveMeta.statusChangedAt)}`;
+		}
+		return null;
+	});
+	const hasEarlierComments = $derived(isReturning && army.comments.some((comment) => new Date(comment.createdTime) < liveMeta!.statusChangedAt));
 
 	let menuBtn = $state<HTMLButtonElement>();
 	let menuOpen = $state(false);
@@ -67,8 +107,20 @@
 				<img src={thImgURL(model.townHall)} alt="Town hall {model.townHall}" class="town-hall" />
 				<h1>{model.name}</h1>
 			</div>
-			<p class="author">Assembled by <a href="/users/{model.username}">@{model.username}</a></p>
-			<ArmyTags {model} tagStyle="padding: 6px" />
+			{#if liveMeta}
+				{@const listed = liveMeta.status === 'listed' && liveMeta.rank !== null && liveMeta.rank <= liveMeta.maxListSize}
+				<p class="author">
+					<a href="/meta/town-hall-{liveMeta.townHall}">Live Meta · TH{liveMeta.townHall} {listed ? ` · #${liveMeta.rank}` : ''}</a>
+				</p>
+				{#if statusNote}
+					<p class="status-note">{statusNote}</p>
+				{/if}
+			{:else if model.source === 'user'}
+				<p class="author">Assembled by <a href="/users/{model.username}">@{model.username}</a></p>
+			{/if}
+			{#if model.source === 'user'}
+				<ArmyTags {model} tagStyle="padding: 6px" style="margin-top: 10px" />
+			{/if}
 		</div>
 		<div class="right">
 			{#if app.user && model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin'))}
@@ -77,6 +129,20 @@
 		</div>
 	</div>
 </section>
+
+{#if liveMeta}
+	<section class="dashed dashed-section">
+		<header>
+			<h2 class="dashed dashed-title">
+				<img src={ImgLegends} alt="Legend league badge" />
+				Battle stats
+			</h2>
+		</header>
+		<div>
+			<LiveMetaStats stats={liveMeta} />
+		</div>
+	</section>
+{/if}
 
 <section class="dashed dashed-section units">
 	<header>
@@ -120,6 +186,24 @@
 					<HeroDisplayFull {hero} {model} />
 				{/if}
 			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if liveMeta && liveMeta.battles > 0}
+	<section class="dashed dashed-section">
+		<header>
+			<h2 class="dashed dashed-title">
+				<img src={ImgSpells} alt="Clash of clans spells" />
+				Choices
+				<InfoTooltip label="About choices" iconStyle="margin-left: -5px" --tooltip-icon-size="14px" --tooltip-min-size="450px">
+					What top players use for each part, across all its versions. How often, and how often it gets 3 stars. Each part's pick is judged on its own (the most
+					used, unless another clearly does better). Parts often go together, so the army above is the real battle matching the most picks.
+				</InfoTooltip>
+			</h2>
+		</header>
+		<div>
+			<LiveMetaChoices stats={liveMeta} armyOptions={liveMetaArmyOptions} />
 		</div>
 	</section>
 {/if}
@@ -191,6 +275,11 @@
 </div>
 
 <div class="comments-feed" class:has-comments={model.commentsCount > 0} id="comments">
+	{#if hasEarlierComments && liveMeta}
+		<p class="earlier-comments">
+			Earlier comments are from before {formatDate(liveMeta?.statusChangedAt)} and may be about an older version or game balance.
+		</p>
+	{/if}
 	<CommentsList {model} comments={model.structuredComments} />
 
 	<div class="add-comment">
@@ -252,8 +341,14 @@
 				}
 			}
 
+			& .status-note {
+				margin-top: 2px;
+				font-weight: 500;
+				color: var(--grey-400);
+				font-size: var(--fs-sm);
+			}
+
 			& .author {
-				margin-bottom: 10px;
 				color: var(--grey-100);
 				font-weight: 500;
 
@@ -506,6 +601,14 @@
 
 	.comments-feed {
 		margin-top: 10px;
+
+		& .earlier-comments {
+			color: var(--grey-400);
+			font-size: var(--fs-sm);
+			border-bottom: 1px dashed var(--grey-500);
+			padding-bottom: 8px;
+			margin-bottom: 10px;
+		}
 
 		&.has-comments {
 			& .add-comment {
