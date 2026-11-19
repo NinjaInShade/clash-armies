@@ -1,6 +1,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { describe, it, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import z from 'zod';
+import { DEFAULT_METRIC_WEIGHTS } from '#server/api/ArmyMetricsAPI.ts';
 import type { EditableCollectorConfig } from '#server/api/ClashAdminAPI.ts';
 import type { EditableLiveMetaConfig } from '#server/api/LiveMetaAdminAPI.ts';
 import { Server } from '#server/api/Server.ts';
@@ -88,6 +89,41 @@ describe('Admin', function () {
 				);
 				assert.isAbove(stats.bufferPool.sizeBytes, 0);
 				assert.isAbove(stats.bufferPool.readRequests, 0);
+			});
+		});
+
+		describe('Metric weights', function () {
+			async function savedWeights() {
+				return (await server.settingsStore.get('metricWeights'))?.value;
+			}
+
+			beforeEach(async function () {
+				await server.db.deleteFrom('settings').where('name', '=', 'metricWeights').execute();
+				await server.army.metrics.init();
+			});
+
+			afterAll(async function () {
+				await server.db.deleteFrom('settings').where('name', '=', 'metricWeights').execute();
+				await server.army.metrics.init();
+			});
+
+			it('should start with the defaults', function () {
+				assert.deepEqual(server.army.metrics.metricWeights, DEFAULT_METRIC_WEIGHTS);
+			});
+
+			it('should only let admins change them', async function () {
+				await assert.throwsAsync(() => server.army.metrics.updateMetricWeights(req, { ...DEFAULT_METRIC_WEIGHTS, vote: 10 }));
+				assert.isUndefined(await savedWeights());
+			});
+
+			it('should apply changes straight away, keeping them after a restart (saving only those that differ from the defaults)', async function () {
+				await server.army.metrics.updateMetricWeights(reqAdmin, { ...DEFAULT_METRIC_WEIGHTS, vote: 10 });
+				assert.strictEqual(server.army.metrics.metricWeights.vote, 10);
+				assert.deepEqual(await savedWeights(), { vote: 10 });
+
+				// As if restarted
+				await server.army.metrics.init();
+				assert.deepEqual(server.army.metrics.metricWeights, { ...DEFAULT_METRIC_WEIGHTS, vote: 10 });
 			});
 		});
 	});

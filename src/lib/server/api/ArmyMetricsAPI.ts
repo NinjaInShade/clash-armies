@@ -5,6 +5,7 @@ import z from 'zod';
 import type { Server } from '#server/api/Server.ts';
 import { helpers } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
+import { overridesOf, parseOverrides } from '#server/settingsStore.ts';
 import { KNOWN_BOT_UAS } from '#server/utils.ts';
 import { pluralize } from '#shared/format.ts';
 import { HOUR, DAY, PAGE_VIEW_METRIC, COPY_LINK_CLICK_METRIC, OPEN_LINK_CLICK_METRIC } from '#shared/utils.ts';
@@ -16,11 +17,6 @@ export type MetricWeights = {
 	openLinkClick: number;
 };
 
-type Metric = {
-	name: string;
-	weight: number;
-	minAgeHours: number;
-};
 type ArmyMetric = {
 	id: number;
 	armyId: number;
@@ -38,12 +34,33 @@ type ArmyMetricsAPIOptions = {
 	/**
 	 * Force the minimum time before metric acceptance to be this.
 	 * NOTE: this should only be used for testing purposes.
-	 * NOTE: old event purging still uses the db minAgeHours, so this option does not extend to that functionality.
+	 * NOTE: old event purging still uses `METRIC_MIN_AGE_HOURS`, so this option does not extend to that functionality.
 	 */
 	metricsMinAgeMs?: number;
 };
 
 const VISITOR_COOKIE_NAME = 'visitor_id';
+
+/**
+ * Weights without any changes.
+ */
+export const DEFAULT_METRIC_WEIGHTS: Readonly<MetricWeights> = Object.freeze({
+	vote: 50,
+	pageView: 1,
+	copyLinkClick: 5,
+	openLinkClick: 5,
+});
+
+/**
+ * Minimum hours since a visitor's last event of a metric before another counts, by metric name.
+ *
+ * NOTE: votes aren't here, as they're recorded separately (see `army_votes`).
+ */
+const METRIC_MIN_AGE_HOURS: Record<string, number> = {
+	[PAGE_VIEW_METRIC]: 12,
+	[COPY_LINK_CLICK_METRIC]: 1,
+	[OPEN_LINK_CLICK_METRIC]: 1,
+};
 
 const metricWeightsSchema = z.object({
 	vote: z.number(),
@@ -61,7 +78,7 @@ export class ArmyMetricsAPI {
 	/**
 	 * Current metric weight values.
 	 *
-	 * Populated and cached on server startup.
+	 * Populated on server startup.
 	 *
 	 * Only ever updated via {@link updateMetricWeights} (which is currently only accessible to admins).
 	 */
@@ -78,7 +95,9 @@ export class ArmyMetricsAPI {
 	}
 
 	public async init() {
-		this._metricWeights = await this.fetchMetricWeights();
+		const saved = await this.server.settingsStore.get('metricWeights');
+		const overrides = parseOverrides(saved?.value, metricWeightsSchema.shape, 'metric weights');
+		this._metricWeights = { ...DEFAULT_METRIC_WEIGHTS, ...overrides };
 	}
 
 	public async dispose() {
@@ -93,47 +112,20 @@ export class ArmyMetricsAPI {
 	}
 
 	/**
-	 * Update the metric weights used to rank armies, ensuring the cache is refreshed.
+	 * Update the metric weights used to rank armies.
 	 */
 	public async updateMetricWeights(req: RequestEvent, data: unknown) {
-		req.locals.requireRoles('admin');
+		const user = req.locals.requireRoles('admin');
 
 		const weights = metricWeightsSchema.parse(data);
-		const rows = [
-			['vote', weights.vote],
-			['page-view', weights.pageView],
-			['copy-link-click', weights.copyLinkClick],
-			['open-link-click', weights.openLinkClick],
-		] as const;
 
-		await this.server.db.transaction().execute(async (tx) => {
-			for (const [name, weight] of rows) {
-				await tx.updateTable('metrics').where('name', '=', name).set({ weight }).execute();
-			}
-		});
+		// Don't save values equal to the defaults, so later default changes apply
+		const overrides = overridesOf(weights, DEFAULT_METRIC_WEIGHTS);
+		await this.server.settingsStore.set('metricWeights', overrides, user.id);
 
 		this._metricWeights = weights;
 
 		return weights;
-	}
-
-	private async fetchMetricWeights(): Promise<MetricWeights> {
-		const metrics: Metric[] = await this.server.db.selectFrom('metrics').selectAll().execute();
-
-		const requireMetric = (name: string) => {
-			const metric = metrics.find((metric) => metric.name === name);
-			if (!metric) {
-				throw new Error(`Invalid metric "${name}"`);
-			}
-			return metric.weight;
-		};
-
-		return {
-			vote: requireMetric('vote'),
-			pageView: requireMetric('page-view'),
-			copyLinkClick: requireMetric('copy-link-click'),
-			openLinkClick: requireMetric('open-link-click'),
-		};
 	}
 
 	public async reportPageView(req: RequestEvent, armyId: number) {
@@ -172,7 +164,7 @@ export class ArmyMetricsAPI {
 		// Delete stale rows but ensure you never delete rows that haven't yet reached their
 		// "acceptance" age, otherwise you would allow more events to be reported than what's allowed.
 		// Example: page view counts once every 12 hours, if we delete events <= 1 hour old, 12x as many page view metrics could be accepted...
-		const maxAgeHours = await this.getMetricTypesMaxAge();
+		const maxAgeHours = Math.max(...Object.values(METRIC_MIN_AGE_HOURS));
 
 		const deleteResult = await this.server.db
 			.deleteFrom('army_metric_events')
@@ -198,8 +190,7 @@ export class ArmyMetricsAPI {
 		}
 
 		const now = new Date();
-		const metric = await this.requireMetric(metricName);
-		const minAgeMs = this.metricsMinAgeMsOverride ?? metric.minAgeHours * HOUR;
+		const minAgeMs = this.metricsMinAgeMsOverride ?? requireMinAgeHours(metricName) * HOUR;
 
 		const metricId = await this.getArmyMetricId(armyId, metricName);
 		const metricEvent = await this.getArmyMetricEvent(visitorUUID, metricId);
@@ -248,25 +239,6 @@ export class ArmyMetricsAPI {
 			.selectAll()
 			.executeTakeFirst();
 		return metricEvent;
-	}
-
-	/**
-	 * Given all available metric types, return the maximum minAgeHours.
-	 */
-	private async getMetricTypesMaxAge() {
-		const { maxAgeHours } = await this.server.db
-			.selectFrom('metrics')
-			.select((eb) => eb.fn.max('minAgeHours').as('maxAgeHours'))
-			.executeTakeFirstOrThrow();
-		return maxAgeHours;
-	}
-
-	private async requireMetric(name: string) {
-		const metric: Metric | undefined = await this.server.db.selectFrom('metrics').where('name', '=', name).selectAll().executeTakeFirst();
-		if (!metric) {
-			throw new Error(`Invalid metric "${name}"`);
-		}
-		return metric;
 	}
 
 	/**
@@ -331,4 +303,12 @@ export class ArmyMetricsAPI {
 		}
 		return true;
 	}
+}
+
+function requireMinAgeHours(metricName: string) {
+	const hours = METRIC_MIN_AGE_HOURS[metricName];
+	if (hours === undefined) {
+		throw new Error(`Invalid metric "${metricName}"`);
+	}
+	return hours;
 }

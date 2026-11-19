@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { MigrationFn } from '#server/migration/migrator.ts';
 
 // oxfmt-ignore
@@ -157,4 +158,28 @@ export default function migration(runStep: MigrationFn) {
             CONSTRAINT fk_settings_updated_by FOREIGN KEY (updatedBy) REFERENCES users (id) ON DELETE SET NULL
         )
     `);
+    runStep(87, async (db) => {
+        // Move metric weights into the new settings table
+        await sql`
+            INSERT IGNORE INTO settings (name, value)
+            SELECT
+                'metricWeights',
+                JSON_OBJECTAGG(
+                    CASE name
+                        WHEN 'page-view' THEN 'pageView'
+                        WHEN 'copy-link-click' THEN 'copyLinkClick'
+                        WHEN 'open-link-click' THEN 'openLinkClick'
+                        ELSE name
+                    END,
+                    weight
+                )
+            FROM metrics
+            WHERE name IN ('vote', 'page-view', 'copy-link-click', 'open-link-click')
+                AND (name, weight) NOT IN (('vote', 50), ('page-view', 1), ('copy-link-click', 5), ('open-link-click', 5)) -- Current defaults
+            HAVING COUNT(*) > 0
+        `.execute(db);
+        await sql`ALTER TABLE army_metrics DROP FOREIGN KEY IF EXISTS fk_army_metrics_metric_name`.execute(db);
+        await sql`ALTER TABLE army_metrics DROP INDEX IF EXISTS fk_army_metrics_metric_name`.execute(db);
+        await sql`DROP TABLE IF EXISTS metrics`.execute(db);
+    });
 }

@@ -140,7 +140,7 @@ export const UNIT_PAGE_TYPES = { heroes: 'hero', troops: 'troop', spells: 'spell
 export type UnitPageSegment = keyof typeof UNIT_PAGE_TYPES;
 export type UnitPageType = (typeof UNIT_PAGE_TYPES)[UnitPageSegment];
 
-// Should match metric name in `metrics` table
+// Values of `army_metrics.name`
 export const PAGE_VIEW_METRIC = 'page-view';
 export const COPY_LINK_CLICK_METRIC = 'copy-link-click';
 export const OPEN_LINK_CLICK_METRIC = 'open-link-click';

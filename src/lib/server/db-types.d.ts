@@ -192,12 +192,6 @@ export interface Heroes {
   order: Generated<number>;
 }
 
-export interface Metrics {
-  minAgeHours: number;
-  name: string;
-  weight: Generated<number>;
-}
-
 export interface PetLevels {
   id: Generated<number>;
   level: number;
@@ -329,7 +323,6 @@ export interface DB {
   equipment_levels: EquipmentLevels;
   game_data_sync: GameDataSync;
   heroes: Heroes;
-  metrics: Metrics;
   pet_levels: PetLevels;
   pets: Pets;
   saved_armies: SavedArmies;
