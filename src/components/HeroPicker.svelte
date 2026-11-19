@@ -3,8 +3,8 @@
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import { EquipmentModel } from '#models/Equipment.svelte.ts';
 	import { PetModel } from '#models/Pet.svelte.ts';
+	import { pluralize } from '#shared/format.ts';
 	import type { Pet } from '#shared/gameData.ts';
-	import { pluralize } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 	import ActionButton from './ActionButton.svelte';
 	import AddHero from './AddHero.svelte';
@@ -187,7 +187,7 @@
 		{:else}
 			{@const { heroSlots } = model.thData}
 			{@const maxHeroesSelected = shownHeroes.length >= heroSlots}
-			{@const pluralisedSlots = pluralize('hero', heroSlots, 'es')}
+			{@const pluralisedSlots = pluralize(heroSlots, 'hero', 'heroes')}
 			<AddHero
 				{hero}
 				onClick={addHero}

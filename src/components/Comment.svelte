@@ -4,9 +4,9 @@
 </script>
 
 <script lang="ts">
-	import { formatDistanceToNow } from 'date-fns';
 	import { getContext } from 'svelte';
 	import type { ArmyModel, ArmyComment } from '#models/Army.svelte.ts';
+	import { formatTimeAgo } from '#shared/format.ts';
 	import type { AppState } from '#types';
 	import CtxMenu from './CommentMenu.svelte';
 	import SaveComment from './SaveComment.svelte';
@@ -41,10 +41,6 @@
 
 	function toggleContextMenu() {
 		menuOpen = !menuOpen;
-	}
-
-	function formatCreatedTime(createdTime: Date) {
-		return formatDistanceToNow(createdTime, { addSuffix: true });
 	}
 
 	async function editComment() {
@@ -86,7 +82,7 @@
 					fill="currentColor"
 				/>
 			</svg>
-			<p class="time-ago">{formatCreatedTime(comment.createdTime)}</p>
+			<p class="time-ago">{formatTimeAgo(comment.createdTime)}</p>
 		</div>
 		<div class="controls">
 			{#if app.user}

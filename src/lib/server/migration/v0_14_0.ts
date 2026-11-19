@@ -147,4 +147,14 @@ export default function migration(runStep: MigrationFn) {
             CONSTRAINT fk_api_archetype_scores_archetype_id FOREIGN KEY (archetypeId) REFERENCES api_archetypes (id) ON DELETE CASCADE
         )
     `);
+    // 8) App settings (changed from the admin panel)
+    runStep(86, `
+        CREATE TABLE settings (
+            name VARCHAR(50) NOT NULL PRIMARY KEY,
+            value JSON NOT NULL,
+            updatedBy INT NULL,
+            updatedTime TIMESTAMP NOT NULL DEFAULT NOW(),
+            CONSTRAINT fk_settings_updated_by FOREIGN KEY (updatedBy) REFERENCES users (id) ON DELETE SET NULL
+        )
+    `);
 }

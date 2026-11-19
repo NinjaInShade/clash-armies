@@ -3,6 +3,7 @@ import { ArmyModel } from '#models/Army.svelte.ts';
 import { EquipmentModel } from '#models/Equipment.svelte.ts';
 import { PetModel } from '#models/Pet.svelte.ts';
 import { UnitModel } from '#models/Unit.svelte.ts';
+import { formatCount } from '#shared/format.ts';
 import { COPY_LINK_CLICK_METRIC, OPEN_LINK_CLICK_METRIC } from '#shared/utils.ts';
 import type { AppState } from '#types';
 
@@ -170,8 +171,8 @@ export function getTags(army: ArmyModel) {
 			tags.push({ label: 'Most used', colour: 'orange' });
 		}
 		tags.push({ label: `3★ ${Math.round(threeStarRate * 100)}%`, colour: 'orange' });
-		tags.push({ label: `${battles.toLocaleString('en-GB')} battles`, colour: 'orange' });
-		tags.push({ label: `${players.toLocaleString('en-GB')} players`, colour: 'orange' });
+		tags.push({ label: formatCount(battles, 'battle'), colour: 'orange' });
+		tags.push({ label: formatCount(players, 'player'), colour: 'orange' });
 	} else {
 		tags.push({ label: `TH${army.townHall}` });
 		tags.push({ label: armyStats.type });

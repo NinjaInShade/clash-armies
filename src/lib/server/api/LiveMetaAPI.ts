@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { RequestEvent } from '@sveltejs/kit';
 import { sql } from 'kysely';
 import { ArmyModel, type Army, type LiveMetaArmyStats, type LiveMetaChoice } from '#models/Army.svelte.ts';
+import { UnitModel } from '#models/Unit.svelte.ts';
 import type { ArmyFilters } from '#server/api/ArmyAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import {
@@ -16,6 +17,7 @@ import { analyseChoices, isNearFullTroopsSQL, recommendBattles, type ArmyChoice 
 import { LEGEND_I_TIER } from '#server/clash/battles.ts';
 import type { Database } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
+import type { StaticGameData } from '#shared/gameData.ts';
 import { apiArmyName, parseShareCode, resolveShareCode, type ResolvedShareCode } from '#shared/shareCode.ts';
 import { BANNERS, DAY, HOUR, formatDuration, type UnitPageSegment } from '#shared/utils.ts';
 import { validateArmy } from '#shared/validation.ts';
@@ -169,6 +171,13 @@ const MIN_USAGE_TOWN_HALL_BATTLES = 500;
  * Live Meta API, dealing with armies made from collected API battles (i.e. `armies.source = 'api'`).
  */
 export class LiveMetaAPI {
+	/**
+	 * The config before any changes while running.
+	 */
+	public readonly defaults: Readonly<LiveMetaConfig>;
+	/**
+	 * NOTE: change the config with {@link setConfig}, so a listing run in-progress isn't affected.
+	 */
 	public config: LiveMetaConfig;
 	/** The last listing run, null until one has finished */
 	public lastRun: ListingRun | null = null;
@@ -189,7 +198,8 @@ export class LiveMetaAPI {
 	constructor(server: Server) {
 		this.server = server;
 		this.log = logger('clash-armies:live-meta');
-		this.config = structuredClone(DEFAULT_API_ARMY_CONFIG);
+		this.defaults = Object.freeze(structuredClone(DEFAULT_API_ARMY_CONFIG));
+		this.config = structuredClone(this.defaults);
 	}
 
 	public async init() {
@@ -281,6 +291,73 @@ export class LiveMetaAPI {
 
 		// NOTE: SUMs come back as strings
 		return new Map(rows.map((row) => [row.townHall, { battles: +row.battles, threeStarRate: +row.threeStars / +row.battles, mostBattles: row.mostBattles }]));
+	}
+
+	/**
+	 * Sets (or with null, clears) an API army's name, instead of the default generated one.
+	 *
+	 * NOTE: waits for any listing run in progress first.
+	 *
+	 * @throws if it isn't an API army
+	 */
+	public setCustomName(armyId: number, customName: string | null): Promise<void> {
+		const renamed = this.listingQueue.then(() => {
+			return this.rename(armyId, customName);
+		});
+		this.listingQueue = renamed.catch(() => {});
+		return renamed;
+	}
+
+	private async rename(armyId: number, customName: string | null) {
+		const archetype = await this.server.db.selectFrom('api_archetypes').where('armyId', '=', armyId).select(['id', 'townHall']).executeTakeFirst();
+		if (!archetype) {
+			throw new Error('Not an API army');
+		}
+
+		let name = customName;
+		if (name === null) {
+			// Compute the default generated name
+			const rows = await this.server.db
+				.selectFrom('army_units')
+				.where('armyId', '=', armyId)
+				.where('home', '=', 'armyCamp')
+				.select(['unitId', 'amount'])
+				.execute();
+			const units = rows.flatMap((row) => {
+				const info = this.server.gameData.units.find((unit) => unit.id === row.unitId);
+				if (!info) {
+					return [];
+				}
+				const housingSpace = UnitModel.getHousingSpace(info, 'armyCamp', archetype.townHall, this.server.gameData);
+				return [{ info, amount: row.amount, housingSpace }];
+			});
+			name = generatedName(units, archetype.townHall, this.server.gameData);
+		}
+
+		await this.server.db.transaction().execute(async (tx) => {
+			await tx.updateTable('api_archetypes').where('id', '=', archetype.id).set({ customName }).execute();
+			await tx
+				.updateTable('armies')
+				.where('id', '=', armyId)
+				// `updatedTime` is kept, as it doubles as when the troops were last refreshed (see `updateListedArmies`)
+				.set({ name: name.slice(0, MAX_NAME_LENGTH), updatedTime: sql`updatedTime` })
+				.execute();
+		});
+	}
+
+	/**
+	 * Changes the config, once any in-progress listing run in progress has finished.
+	 *
+	 * Listings change on the next run.
+	 */
+	public setConfig(config: LiveMetaConfig): Promise<void> {
+		const applied = this.listingQueue.then(() => {
+			this.config = config;
+			// Army stats depend on the config
+			this.armyStatsCache.clear();
+		});
+		this.listingQueue = applied.catch(() => {});
+		return applied;
 	}
 
 	/**
@@ -896,8 +973,7 @@ export class LiveMetaAPI {
 	 * Creates (if it has none) or updates an archetype's `armies` row, replacing its troops with the recommended army's.
 	 */
 	private async saveArmy(tx: Database, archetype: ArchetypeRow, recommended: RecommendedArmy, now: Date, run: ListingRun) {
-		const generatedName = apiArmyName(recommended.shareCode.units) || `Town Hall ${archetype.townHall} army`;
-		const name = (archetype.customName ?? generatedName).slice(0, MAX_NAME_LENGTH);
+		const name = (archetype.customName ?? generatedName(recommended.shareCode.units, archetype.townHall, this.server.gameData)).slice(0, MAX_NAME_LENGTH);
 
 		let armyId = archetype.armyId;
 		if (armyId === null) {
@@ -1045,10 +1121,18 @@ export function rollingShare(part: number[], whole: number[], days: number, minW
 }
 
 /**
+ * An API army's default name.
+ */
+function generatedName(units: ResolvedShareCode['units'], townHall: number, gameData: StaticGameData) {
+	const troopCapacity = gameData.index.townHalls.byLevel(townHall)?.troopCapacity ?? 0;
+	return apiArmyName(units, troopCapacity) || `Town Hall ${townHall} army`;
+}
+
+/**
  * The battles that count, as a derived table to select from - the window's "pro" battles (see {@link proBattles}),
  * at most `maxBattlesPerPlayer` per player and archetype (their most recent), optionally of some archetypes only.
  */
-function countedBattles(config: LiveMetaConfig, now: Date, archetypeIds?: number[]) {
+export function countedBattles(config: LiveMetaConfig, now: Date, archetypeIds?: number[]) {
 	const ofArchetype = archetypeIds === undefined ? sql`` : sql`AND archetypeId IN (${archetypeIds.length ? sql.join(archetypeIds) : sql`NULL`})`;
 	return sql`(
 		SELECT * FROM (
@@ -1068,7 +1152,7 @@ function countedBattles(config: LiveMetaConfig, now: Date, archetypeIds?: number
 /**
  * Conditions for the window's "pro" battles - those at or above their town hall's tier floor, and not hitting a lower town hall.
  */
-function proBattles(config: LiveMetaConfig, now: Date) {
+export function proBattles(config: LiveMetaConfig, now: Date) {
 	const windowStart = new Date(+now - config.windowDays * DAY);
 
 	const floors = Object.entries(config.proTierFloors).map(([townHall, floor]) => {

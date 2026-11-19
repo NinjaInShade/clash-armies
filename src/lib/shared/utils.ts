@@ -171,10 +171,6 @@ export function encodeUnitName(name: string) {
 	return name.replaceAll(' ', '-').toLowerCase();
 }
 
-export function pluralize(string: string, count: number, suffix = 's') {
-	return `${string}${count !== 1 ? suffix : ''}`;
-}
-
 export function debounce<F extends (...args: Parameters<F>) => ReturnType<F>>(fn: F, ms: number) {
 	let timeoutId: ReturnType<typeof setTimeout>;
 

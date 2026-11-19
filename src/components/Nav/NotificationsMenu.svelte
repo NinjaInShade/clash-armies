@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { formatDistanceToNow } from 'date-fns';
 	import { getContext } from 'svelte';
 	import ImgBarb from '#assets/ui/barbarian.webp';
+	import { formatTimeAgo } from '#shared/format.ts';
 	import type { AppState, ArmyNotification } from '#types';
 	import FocusTrap from '../FocusTrap.svelte';
 	import Menu from '../Menu.svelte';
@@ -50,10 +50,6 @@
 		}
 		return '';
 	}
-
-	function formatTime(notificationTime: Date) {
-		return formatDistanceToNow(notificationTime, { addSuffix: true });
-	}
 </script>
 
 <Menu bind:open {elRef} placementOffset={12} --menu-width="350px">
@@ -77,7 +73,7 @@
 							{/if}
 						</a>
 						<footer>
-							<span class="notification-text">{formatTime(notif.timestamp)}</span>
+							<span class="notification-text">{formatTimeAgo(notif.timestamp)}</span>
 							{#if !notif.seen}
 								<span class="circle"></span>
 								<button onclick={() => markAsRead([notif.id])} class="notification-text">Mark as read</button>

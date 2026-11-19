@@ -6,7 +6,8 @@ import type { Server } from '#server/api/Server.ts';
 import { helpers } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
 import { KNOWN_BOT_UAS } from '#server/utils.ts';
-import { pluralize, HOUR, DAY, PAGE_VIEW_METRIC, COPY_LINK_CLICK_METRIC, OPEN_LINK_CLICK_METRIC } from '#shared/utils.ts';
+import { pluralize } from '#shared/format.ts';
+import { HOUR, DAY, PAGE_VIEW_METRIC, COPY_LINK_CLICK_METRIC, OPEN_LINK_CLICK_METRIC } from '#shared/utils.ts';
 
 export type MetricWeights = {
 	vote: number;
@@ -180,7 +181,7 @@ export class ArmyMetricsAPI {
 		const deletedRows = Number(deleteResult.numDeletedRows);
 
 		const duration = Date.now() - start;
-		const pluralized = pluralize('event', deletedRows);
+		const pluralized = pluralize(deletedRows, 'event');
 		this.log.info(`Deleted ${deletedRows} old army metric ${pluralized} in ${duration}ms`);
 	}
 

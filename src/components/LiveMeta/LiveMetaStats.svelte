@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { formatCount, formatPercent, formatSeconds } from '#client/liveMeta.ts';
 	import InfoTip from '#components/InfoTooltip.svelte';
 	import Sparkline from '#components/Sparkline.svelte';
 	import type { LiveMetaArmyStats } from '#models/Army.svelte.ts';
+	import { formatNumber, formatPercent, formatTimespan } from '#shared/format.ts';
 	import { SECOND } from '#shared/utils.ts';
 	import ThreeStarRate from './ThreeStarRate.svelte';
 
@@ -49,7 +49,7 @@
 					</div>
 				{/if}
 				{#if showSameTownHall}
-					<div title="{formatCount(againstHigher)} of its battles are against higher town halls, which are harder to 3-star">
+					<div title="{formatNumber(againstHigher)} of its battles are against higher town halls, which are harder to 3-star">
 						<dt>Against TH{stats.townHall} bases</dt>
 						<dd>{formatPercent(stats.sameTownHall.threeStars, stats.sameTownHall.battles)}</dd>
 					</div>
@@ -69,7 +69,7 @@
 						<dt>Avg stars</dt>
 					</div>
 					<div>
-						<dd>{formatSeconds(stats.avgDurationSec * SECOND)}</dd>
+						<dd>{formatTimespan(stats.avgDurationSec * SECOND)}</dd>
 						<dt>Avg attack</dt>
 					</div>
 					{#if stats.usage !== null}
@@ -85,11 +85,11 @@
 						</div>
 					{/if}
 					<div>
-						<dd>{formatCount(stats.battles)}</dd>
+						<dd>{formatNumber(stats.battles)}</dd>
 						<dt>Battles</dt>
 					</div>
 					<div>
-						<dd>{formatCount(stats.players)}</dd>
+						<dd>{formatNumber(stats.players)}</dd>
 						<dt>Players</dt>
 					</div>
 				</dl>

@@ -6,7 +6,8 @@ import { GuideModel } from '#models/Guide.svelte.ts';
 import { PetModel } from '#models/Pet.svelte.ts';
 import { UnitModel } from '#models/Unit.svelte.ts';
 import type { StaticGameData } from '#shared/gameData.ts';
-import { pluralize, BANNERS, VALID_UNIT_HOME, GUIDE_TEXT_CHAR_LIMIT, YOUTUBE_URL_REGEX, MAX_COMMENT_LENGTH, MAX_ARMY_TAGS, ARMY_TAGS } from './utils';
+import { pluralize } from './format';
+import { BANNERS, VALID_UNIT_HOME, GUIDE_TEXT_CHAR_LIMIT, YOUTUBE_URL_REGEX, MAX_COMMENT_LENGTH, MAX_ARMY_TAGS, ARMY_TAGS } from './utils';
 
 export const numberSchema = z.number().int().positive();
 export const unitSchema = z.object({
@@ -70,7 +71,7 @@ export function validateArmy(data: unknown, gameData: StaticGameData): ArmyModel
 	const heroesUsed = gameData.index.heroes.names.filter((hero) => hasHero(hero, model)).length;
 	const thData = ArmyModel.requireTownHall(model.townHall, gameData);
 	if (heroesUsed > thData.heroSlots) {
-		const pluralisedSlots = pluralize('hero', thData.heroSlots, 'es');
+		const pluralisedSlots = pluralize(thData.heroSlots, 'hero', 'heroes');
 		throw new Error(`Town hall ${model.townHall} can only use ${thData.heroSlots} ${pluralisedSlots}, but this army used ${heroesUsed}`);
 	}
 	if (model.guide) {

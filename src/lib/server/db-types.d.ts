@@ -226,6 +226,13 @@ export interface Sessions {
   userId: number;
 }
 
+export interface Settings {
+  name: string;
+  updatedBy: Generated<number | null>;
+  updatedTime: Generated<Date>;
+  value: string;
+}
+
 export interface TownHallHeroesMax {
   heroName: string;
   maxLevel: number;
@@ -327,6 +334,7 @@ export interface DB {
   pets: Pets;
   saved_armies: SavedArmies;
   sessions: Sessions;
+  settings: Settings;
   town_hall_heroes_max: TownHallHeroesMax;
   town_halls: TownHalls;
   unit_levels: UnitLevels;

@@ -1,6 +1,8 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { CronJob } from 'cron';
 import { ArmyAPI } from '#server/api/ArmyAPI.ts';
+import { ClashAdminAPI } from '#server/api/ClashAdminAPI.ts';
+import { LiveMetaAdminAPI } from '#server/api/LiveMetaAdminAPI.ts';
 import { LiveMetaAPI } from '#server/api/LiveMetaAPI.ts';
 import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
@@ -14,6 +16,7 @@ import { GameData, type GameDataSettings } from '#server/game-data/GameData.ts';
 import { logger, type Logger } from '#server/logger.ts';
 import { migration } from '#server/migration/index.ts';
 import { migrate } from '#server/migration/migrator.ts';
+import { SettingsStore } from '#server/settingsStore.ts';
 
 /**
  * Settings to configure the server.
@@ -37,6 +40,7 @@ type GetSafeRedirectOptions = {
 export class Server {
 	public db: Database;
 	public log: Logger;
+	public settingsStore: SettingsStore;
 
 	public army: ArmyAPI;
 	public user: UserAPI;
@@ -45,9 +49,11 @@ export class Server {
 	public gameData: GameData;
 
 	public clashAPI: ClashAPI;
+	public clashAdmin: ClashAdminAPI;
 
 	public battleCollector: BattleCollector;
 	public liveMeta: LiveMetaAPI;
+	public liveMetaAdmin: LiveMetaAdminAPI;
 
 	/**
 	 * The ID of the system user, set on startup.
@@ -64,6 +70,7 @@ export class Server {
 		this.db = db;
 		this.settings = settings;
 		this.log = logger('clash-armies:server');
+		this.settingsStore = new SettingsStore(db);
 
 		this.army = new ArmyAPI(this);
 		this.user = new UserAPI(this);
@@ -73,9 +80,11 @@ export class Server {
 		this.gameData = new GameData(this, this.settings.gameData);
 
 		this.clashAPI = new ClashAPI(this.settings.clash);
+		this.clashAdmin = new ClashAdminAPI(this);
 
 		this.battleCollector = new BattleCollector(this, this.settings.battleCollector);
 		this.liveMeta = new LiveMetaAPI(this);
+		this.liveMetaAdmin = new LiveMetaAdminAPI(this);
 
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();
@@ -93,6 +102,9 @@ export class Server {
 		await this.gameData.sync();
 		await this.gameData.loadData();
 
+		// Before the hourly task first runs, so listing uses any changed settings
+		await this.liveMetaAdmin.init();
+
 		this.hourlyTaskJob.start();
 		this.hourlyTaskJob.fireOnTick();
 
@@ -104,6 +116,9 @@ export class Server {
 		await this.liveMeta.init();
 
 		await this.sitemap.init();
+
+		// Before collection starts, so it runs with any changed settings
+		await this.clashAdmin.init();
 
 		this.battleCollector.start();
 	}

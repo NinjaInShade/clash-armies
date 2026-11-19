@@ -728,6 +728,37 @@ describe('Battle collector', function () {
 		});
 	});
 
+	describe('Requesting discovery', function () {
+		it('should run discovery straight away when requested, rather than when next due', async function () {
+			const collector = new BattleCollector(server, { enabled: true, config: { discoveryInterval: DAY, idleDelay: DAY } });
+			let runs = 0;
+			collector.discoverPlayers = async () => {
+				runs++;
+			};
+
+			collector.start();
+			await vi.waitUntil(() => collector.status.activity === 'idle');
+			assert.equal(runs, 1);
+
+			collector.requestDiscovery();
+			await vi.waitUntil(() => runs === 2 && collector.status.activity === 'idle');
+
+			await collector.dispose();
+		});
+
+		it('should cut a batch of polling short, leaving the rest due', async function () {
+			await trackPlayer('#P1', { townHall: 18, leagueTier: 36, profileFetchedAt: new Date() });
+
+			const calls = mockAPI({ '/players/#P1/battlelog': { items: [] } });
+			const collector = new BattleCollector(server, { enabled: false });
+
+			collector.requestDiscovery();
+			assert.equal(await collector.pollDuePlayers(), 1);
+			assert.lengthOf(calls, 0);
+			assert.equal((await collector.getPollingStatus()).neverPolled, 1);
+		});
+	});
+
 	describe('Status', function () {
 		it('should report how far behind polling is', async function () {
 			const profiled = { townHall: 18, leagueTier: 36, profileFetchedAt: new Date() };

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { format } from 'date-fns';
 	import { getContext } from 'svelte';
 	import ImgBarbKing from '#assets/ui/barb-king.webp';
 	import ImgExperience from '#assets/ui/experience.webp';
 	import Button from '#components/Button.svelte';
 	import TabStrip from '#components/TabStrip.svelte';
+	import { formatMonth } from '#shared/format.ts';
 	import type { AppState } from '#types';
 	import type { PageData } from './$types';
 	import CreatedArmiesTab from './CreatedArmiesTab.svelte';
@@ -45,7 +45,7 @@
 				</div>
 				<h2 class="username">{username}</h2>
 				<h3 class="player-tag">{user.playerTag ?? '#??????'}</h3>
-				<p class="member-since">Member since {format(user.createdTime, 'MMMM yyyy')}</p>
+				<p class="member-since">Member since {formatMonth(user.createdTime)}</p>
 			</div>
 		</div>
 		{#if username === currentUser || app.user?.hasRoles('admin')}

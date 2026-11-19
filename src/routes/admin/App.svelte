@@ -2,9 +2,13 @@
 	import Table from '#components/Table.svelte';
 	import THWidgetDisplay from '#components/THWidgetDisplay.svelte';
 	import UnitTableDisplay from '#components/UnitTableDisplay.svelte';
+	import { formatBytes, formatNumber } from '#shared/format.ts';
 	import type { Unit, TownHall } from '#shared/gameData.ts';
 	import type { AppStats } from './+page.server';
 	import EditMetricWeights from './EditMetricWeights.svelte';
+	import StatsCard from './StatsCard.svelte';
+
+	type DBTableRow = AppStats['database']['tables'][number];
 
 	type Props = {
 		appStats: AppStats;
@@ -23,6 +27,24 @@
 		{ key: 'townHall', label: 'Town Hall', width: '120px' },
 		{ key: 'count', label: 'Armies' },
 	];
+
+	const dbTableColumns = [
+		{ key: 'name', label: 'Table' },
+		{ key: 'rows', label: 'Rows (estimate)', render: (row: DBTableRow) => formatNumber(row.rowCount) },
+		{ key: 'dataBytes', label: 'Data', render: (row: DBTableRow) => formatBytes(row.dataBytes) },
+		{ key: 'indexBytes', label: 'Indexes', render: (row: DBTableRow) => formatBytes(row.indexBytes) },
+	];
+
+	const bufferPool = $derived(appStats.database.bufferPool);
+	const bufferPoolSizeFormatted = $derived(formatBytes(bufferPool.sizeBytes));
+	const bufferPoolDiskReadsFormatted = $derived.by(() => {
+		if (!bufferPool.readRequests) {
+			return '?';
+		}
+		// Percentage of reads from disk rather than memory
+		const percentage = (bufferPool.reads / bufferPool.readRequests) * 100;
+		return `${percentage.toFixed(2)}%`;
+	});
 
 	let selectedTHs = $state<number[]>([]);
 	const thColumns = [
@@ -81,27 +103,21 @@
 		<div class="actions"></div>
 	</div>
 	<div class="stats-grid">
-		<div class="stats-card">
-			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-				<path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+		<StatsCard title="Users" value={appStats.totalUsers}>
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+				<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
 			</svg>
-			<h3>Users</h3>
-			<b>{appStats.totalUsers}</b>
-		</div>
-		<div class="stats-card">
-			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-				<path fill="currentColor" d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z" />
+		</StatsCard>
+		<StatsCard title="Armies" value={appStats.totalArmies}>
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+				<path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z" />
 			</svg>
-			<h3>Armies</h3>
-			<b>{appStats.totalArmies}</b>
-		</div>
-		<div class="stats-card">
-			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-				<path fill="currentColor" d="M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18z" />
+		</StatsCard>
+		<StatsCard title="Comments" value={appStats.totalComments}>
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+				<path d="M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18z" />
 			</svg>
-			<h3>Comments</h3>
-			<b>{appStats.totalComments}</b>
-		</div>
+		</StatsCard>
 	</div>
 </section>
 
@@ -141,6 +157,22 @@
 	</div>
 	<div class="table-container">
 		<Table data={appStats.units} columns={unitColumns} bind:selectedKeys={selectedUnits} defaultSortKey="type" selectable />
+	</div>
+</section>
+
+<section class="database">
+	<div class="table-above">
+		<div>
+			<h2>Database ({appStats.database.tables.length} tables)</h2>
+			<p class="body">
+				NOTE: sizes are before page compression (size on disk is smaller). Buffer pool: {bufferPoolSizeFormatted}, with {bufferPoolDiskReadsFormatted} of reads from
+				disk (under 1% is optimal).
+			</p>
+		</div>
+		<div class="actions"></div>
+	</div>
+	<div class="table-container">
+		<Table data={appStats.database.tables} columns={dbTableColumns} defaultSortKey="dataBytes" selectable={false} />
 	</div>
 </section>
 
@@ -198,40 +230,5 @@
 		height: 100%;
 		width: 100%;
 		gap: 1.5em;
-
-		& .stats-card {
-			display: flex;
-			flex-flow: column nowrap;
-			justify-content: center;
-			align-items: center;
-			position: relative;
-			overflow: hidden;
-			background-color: var(--grey-900);
-			border-radius: 8px;
-			padding: 1em;
-			width: 100%;
-
-			& svg {
-				color: var(--grey-400);
-				width: 2.5em;
-				height: 2.5em;
-			}
-
-			& h3 {
-				color: var(--grey-400);
-				text-transform: uppercase;
-				margin: 0.25em 0;
-				text-align: center;
-				font-weight: 400;
-			}
-
-			& b {
-				display: block;
-				text-align: center;
-				font-size: var(--fs-md);
-				line-height: var(--fs-md-lh);
-				color: var(--grey-100);
-			}
-		}
 	}
 </style>

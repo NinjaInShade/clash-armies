@@ -2,7 +2,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import type { Server } from '#server/api/Server.ts';
 import { helpers } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
-import { pluralize } from '#shared/utils.ts';
+import { pluralize } from '#shared/format.ts';
 
 type GetNotificationsOptions = {
 	/** Returns notifications for this user */
@@ -93,7 +93,7 @@ export class NotificationAPI {
 		const deletedRows = Number(insertResult.numDeletedRows);
 
 		const duration = Date.now() - start;
-		const pluralized = pluralize('notification', deletedRows);
+		const pluralized = pluralize(deletedRows, 'notification');
 		this.log.info(`Deleted ${deletedRows} old ${pluralized} in ${duration}ms`);
 	}
 }

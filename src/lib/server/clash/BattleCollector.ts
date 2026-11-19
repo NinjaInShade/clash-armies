@@ -97,24 +97,6 @@ export const DEFAULT_CONFIG: BattleCollectorConfig = {
 	rankingLimit: 200,
 };
 
-// Used for testing
-const _FAST_CONFIG: BattleCollectorConfig = {
-	...DEFAULT_CONFIG,
-
-	activePollInterval: MINUTE * 10,
-	idlePollInterval: HOUR,
-	activeWindow: HOUR,
-	profileMaxAge: HOUR,
-	pollBatchSize: 100,
-
-	discoveryInterval: MINUTE * 10,
-	maxProfileChecks: 1200,
-	maxLeagueGroups: 40,
-	maxClans: 40,
-	maxDefenseAttackers: 1000,
-	rankingCountriesPerRun: 20,
-};
-
 /**
  * A tracked player due a poll.
  */
@@ -228,6 +210,10 @@ const MAX_ERROR_DELAY = MINUTE * 15;
  */
 export class BattleCollector {
 	/**
+	 * The config before any changes while running.
+	 */
+	public readonly defaults: Readonly<BattleCollectorConfig>;
+	/**
 	 * Read on every use, so its fields can be changed while running.
 	 *
 	 * NOTE: designed to be mutated in-place.
@@ -248,6 +234,8 @@ export class BattleCollector {
 
 	/** When discovery next runs (0 meaning run in the next loop) */
 	private nextDiscoveryAt = 0;
+	/** Whether discovery should run now, whenever it's next due (see {@link requestDiscovery}) */
+	private discoveryRequested = false;
 
 	/** Stats that occasionally are logged (and immediately cleared) */
 	private stats: Stats = { players: 0, battles: 0, untracked: 0, failures: 0 };
@@ -271,7 +259,8 @@ export class BattleCollector {
 		this.server = server;
 		this.log = logger('clash-armies:battle-collector');
 		this.enabled = settings.enabled ?? server.clashAPI.hasToken;
-		this.config = { ...DEFAULT_CONFIG, ...settings.config };
+		this.defaults = Object.freeze({ ...DEFAULT_CONFIG, ...settings.config });
+		this.config = structuredClone(this.defaults);
 		this.discovery = new PlayerDiscovery(server, this.config);
 	}
 
@@ -368,6 +357,16 @@ export class BattleCollector {
 	}
 
 	/**
+	 * Runs discovery as soon as possible in the collection loop (e.g. after raising a quota), rather than when next due.
+	 *
+	 * Cuts the current batch of polling short, leaving the rest of it due.
+	 */
+	public requestDiscovery() {
+		this.discoveryRequested = true;
+		this.wake();
+	}
+
+	/**
 	 * Runs discovery once (see {@link PlayerDiscovery.run}).
 	 */
 	public async discoverPlayers() {
@@ -401,7 +400,7 @@ export class BattleCollector {
 			this.disposeController.signal.throwIfAborted();
 
 			// Leaves the rest of the batch due
-			if (this.server.clashAPI.paused) {
+			if (this.server.clashAPI.paused || this.discoveryRequested) {
 				break;
 			}
 
@@ -470,12 +469,12 @@ export class BattleCollector {
 	}
 
 	/**
-	 * Runs discovery when it's due.
+	 * Runs discovery when it's due, or requested (see {@link requestDiscovery}).
 	 *
 	 * NOTE: a failure (other than maintenance) is logged and retried later, so it never holds up polling.
 	 */
 	private async discoverIfDue() {
-		if (Date.now() < this.nextDiscoveryAt) {
+		if (!this.discoveryRequested && Date.now() < this.nextDiscoveryAt) {
 			return;
 		}
 
@@ -494,6 +493,7 @@ export class BattleCollector {
 			this.log.error(`Player discovery failed (retrying in ${formattedDelay}):`, err);
 			this.nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_DELAY;
 		}
+		this.discoveryRequested = false;
 	}
 
 	private async getDuePlayers(): Promise<DuePlayer[]> {

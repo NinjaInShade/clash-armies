@@ -7,10 +7,11 @@
 	import ImgLegends from '#assets/ui/legends.webp';
 	import ImgSpells from '#assets/ui/spells.webp';
 	import { bannerImgURL, thImgURL, heroImgURL } from '#client/assets.ts';
-	import { formatDate } from '#client/liveMeta.ts';
 	import LiveMetaChoices from '#components/LiveMeta/LiveMetaChoices.svelte';
 	import LiveMetaStats from '#components/LiveMeta/LiveMetaStats.svelte';
+	import RenameApiArmy from '#components/LiveMeta/RenameApiArmy.svelte';
 	import { ArmyModel, type Army, type LiveMetaArmyStats } from '#models/Army.svelte.ts';
+	import { formatDate } from '#shared/format.ts';
 	import { YOUTUBE_URL_REGEX } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 	import CtxMenu from './ArmyActionsMenu.svelte';
@@ -49,6 +50,9 @@
 
 	const stats = $derived(model.getStats());
 	const heroes = $derived(app.gameData.index.heroes.names.filter((hero) => model.hasHero(hero)));
+
+	const editable = $derived(app.user && model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin')));
+	const showRename = $derived(liveMeta && app.user?.hasRoles('admin'));
 
 	// Listed again after being retired
 	const isReturning = $derived.by(() => {
@@ -122,11 +126,16 @@
 				<ArmyTags {model} tagStyle="padding: 6px" style="margin-top: 10px" />
 			{/if}
 		</div>
-		<div class="right">
-			{#if app.user && model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin'))}
-				<Button asLink href="/armies/edit/{model.id}">Edit</Button>
-			{/if}
-		</div>
+		{#if editable || showRename}
+			<div class="right">
+				{#if editable}
+					<Button asLink href="/armies/edit/{model.id}">Edit</Button>
+				{/if}
+				{#if showRename}
+					<Button onClick={() => app.openModal(RenameApiArmy, { armyId: model.id!, name: model.name ?? '' })}>Rename</Button>
+				{/if}
+			</div>
+		{/if}
 	</div>
 </section>
 
@@ -277,7 +286,7 @@
 <div class="comments-feed" class:has-comments={model.commentsCount > 0} id="comments">
 	{#if hasEarlierComments && liveMeta}
 		<p class="earlier-comments">
-			Earlier comments are from before {formatDate(liveMeta?.statusChangedAt)} and may be about an older version or game balance.
+			Earlier comments are from before {formatDate(liveMeta.statusChangedAt)} and may be about an older version or game balance.
 		</p>
 	{/if}
 	<CommentsList {model} comments={model.structuredComments} />
@@ -403,7 +412,7 @@
 				flex-flow: column nowrap;
 				align-items: flex-start;
 				padding: 20px 16px;
-				gap: 16px;
+				gap: 12px;
 			}
 		}
 	}

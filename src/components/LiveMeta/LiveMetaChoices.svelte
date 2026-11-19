@@ -5,10 +5,10 @@
 	import ImgSpells from '#assets/ui/spells.webp';
 	import ImgTroops from '#assets/ui/troops.webp';
 	import { equipmentImgURL, heroImgURL, petImgURL, unitImgURL } from '#client/assets.ts';
-	import { choiceTitle, formatCount, formatPercent } from '#client/liveMeta.ts';
 	import ClampedText from '#components/ClampedText.svelte';
 	import InfoTip from '#components/InfoTooltip.svelte';
 	import type { LiveMetaArmyStats, LiveMetaChoice } from '#models/Army.svelte.ts';
+	import { formatNumber, formatPercent } from '#shared/format.ts';
 
 	type Props = {
 		stats: LiveMetaArmyStats;
@@ -56,6 +56,30 @@
 		}
 	}
 
+	function choiceTitle(key: string) {
+		const [kind, hero] = key.split(':');
+		switch (kind) {
+			case 'troops':
+				return 'Support troops';
+			case 'heroes':
+				return 'Heroes';
+			case 'spells':
+				return 'Spells';
+			case 'equipment':
+				return `${hero} equipment`;
+			case 'pet':
+				return `${hero} pet`;
+			case 'siege':
+				return 'Siege machine';
+			case 'clanCastle':
+				return 'Clan castle troops';
+			case 'clanCastleSpells':
+				return 'Clan castle spells';
+			default:
+				return key;
+		}
+	}
+
 	function choiceIcon(key: string) {
 		const [kind, hero] = key.split(':');
 		switch (kind) {
@@ -91,7 +115,7 @@
 						{/if}
 						<div class="heading">
 							<h3 title={choiceTitle(choice.key)}>{choiceTitle(choice.key)}</h3>
-							<span class="n">{formatCount(choice.battles)} battles</span>
+							<span class="n">{formatNumber(choice.battles)} battles</span>
 						</div>
 					</header>
 					<table>
@@ -125,7 +149,9 @@
 										</span>
 									</td>
 									<td>{formatPercent(option.battles, choice.battles)}</td>
-									<td title="{formatCount(option.threeStars)} of {formatCount(option.battles)} battles">{formatPercent(option.threeStars, option.battles)}</td>
+									<td title="{formatNumber(option.threeStars)} of {formatNumber(option.battles)} battles">
+										{formatPercent(option.threeStars, option.battles)}
+									</td>
 								</tr>
 							{/each}
 						</tbody>

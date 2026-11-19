@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import type { MetricWeights } from '#server/api/ArmyMetricsAPI.ts';
 import type { Server } from '#server/api/Server.ts';
+import { getDatabaseStats, type DatabaseStats } from '#server/dbStats.ts';
 import type { Unit, TownHall } from '#shared/gameData.ts';
 import { DAY, HOUR, MINUTE, SECOND } from '#shared/utils.ts';
 import type { PageServerLoad } from './$types';
@@ -15,6 +16,7 @@ export type AppStats = {
 	units: Unit[];
 	townHalls: TownHall[];
 	metricWeights: MetricWeights;
+	database: DatabaseStats;
 };
 
 /** Stats about the running process */
@@ -52,7 +54,7 @@ export const load: PageServerLoad = async (req) => {
 };
 
 async function getAppStats(server: Server) {
-	const [usersResult, armiesResult, commentsResult, armiesByTHResult] = await Promise.all([
+	const [usersResult, armiesResult, commentsResult, armiesByTHResult, database] = await Promise.all([
 		server.db
 			.selectFrom('users')
 			.where('id', '!=', server.systemUserId) // Not a real user
@@ -75,6 +77,7 @@ async function getAppStats(server: Server) {
 			.groupBy('townHall')
 			.orderBy('townHall', 'asc')
 			.execute(),
+		getDatabaseStats(server.db),
 	]);
 
 	return {
@@ -85,6 +88,7 @@ async function getAppStats(server: Server) {
 		units: server.gameData.units,
 		townHalls: server.gameData.townHalls,
 		metricWeights: server.army.metrics.metricWeights,
+		database,
 	};
 }
 

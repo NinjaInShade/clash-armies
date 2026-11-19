@@ -3,6 +3,7 @@
 	import ImgClanCastle from '#assets/ui/clan-castle.webp';
 	import { thImgURL } from '#client/assets.ts';
 	import { ArmyModel } from '#models/Army.svelte.ts';
+	import { formatNumber } from '#shared/format.ts';
 	import type { AppState } from '#types';
 	import CtxMenu from './ArmyActionsMenu.svelte';
 	import ArmyTags from './ArmyTags.svelte';
@@ -20,7 +21,7 @@
 	const { model }: Props = $props();
 
 	const app = getContext<AppState>('app');
-	const downloads = $derived((model.openLinkClicks + model.copyLinkClicks).toLocaleString('en-GB'));
+	const downloads = $derived(formatNumber(model.openLinkClicks + model.copyLinkClicks));
 
 	let menuBtn = $state<HTMLButtonElement>();
 	let menuOpen = $state(false);
