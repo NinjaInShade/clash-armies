@@ -9,8 +9,9 @@ import { DEFAULT_API_ARMY_CONFIG, type LiveMetaConfig } from '#server/clash/arch
 import { db } from '#server/db.ts';
 import { getDatabaseStats } from '#server/dbStats.ts';
 import { configSchema, overridesOf, parseOverrides } from '#server/settingsStore.ts';
+import { ANNOUNCEMENT_DISMISSED_COOKIE, ANNOUNCEMENT_MAX_LENGTH } from '#shared/announcement.ts';
 import { analyseShareCode } from '#shared/shareCode.ts';
-import { DAY, HOUR } from '#shared/utils.ts';
+import { DAY, HOUR, SECOND } from '#shared/utils.ts';
 import { assert, createReq, createUsers, mockFetch, mockResponse, USER, USER_ADMIN } from '../testutil';
 
 /** A real TH18 army */
@@ -124,6 +125,86 @@ describe('Admin', function () {
 				// As if restarted
 				await server.army.metrics.init();
 				assert.deepEqual(server.army.metrics.metricWeights, { ...DEFAULT_METRIC_WEIGHTS, vote: 10 });
+			});
+		});
+
+		describe('Announcement', function () {
+			const ANNOUNCEMENT = { message: 'This is an announcement', theme: 'info' } as const;
+
+			function makeVisitorReq(dismissed?: number) {
+				const cookies: Record<string, string | undefined> = {
+					[ANNOUNCEMENT_DISMISSED_COOKIE]: dismissed === undefined ? undefined : String(dismissed),
+				};
+				return {
+					cookies: {
+						get(name: string) {
+							return cookies[name];
+						},
+					},
+				} as unknown as RequestEvent;
+			}
+
+			beforeEach(async function () {
+				await server.db.deleteFrom('settings').where('name', '=', 'announcement').execute();
+				await server.announcement.init();
+			});
+
+			afterAll(async function () {
+				await server.db.deleteFrom('settings').where('name', '=', 'announcement').execute();
+				await server.announcement.init();
+			});
+
+			it('should start with none', function () {
+				assert.isNull(server.announcement.current);
+				assert.isNull(server.announcement.getForVisitor(makeVisitorReq()));
+			});
+
+			it('should only let admins change it', async function () {
+				await assert.throwsAsync(async () => {
+					await server.announcement.update(req, ANNOUNCEMENT);
+				});
+				assert.isNull(server.announcement.current);
+			});
+
+			it('should reject invalid ones', async function () {
+				await assert.throwsAsync(() => server.announcement.update(reqAdmin, { ...ANNOUNCEMENT, theme: 'party' }));
+				await assert.throwsAsync(() => server.announcement.update(reqAdmin, { ...ANNOUNCEMENT, message: 'a'.repeat(ANNOUNCEMENT_MAX_LENGTH + 1) }));
+				assert.isNull(server.announcement.current);
+			});
+
+			it('should show changes straight away, keeping them after a restart', async function () {
+				const saved = await server.announcement.update(reqAdmin, { ...ANNOUNCEMENT, message: `  ${ANNOUNCEMENT.message}\n` });
+				assert.deepInclude(saved, { ...ANNOUNCEMENT, updatedBy: USER_ADMIN.username });
+				assert.deepEqual(server.announcement.getForVisitor(makeVisitorReq()), saved);
+
+				// As if restarted
+				await server.announcement.init();
+				assert.deepEqual(server.announcement.current, saved);
+			});
+
+			it('should hide it from visitors who dismissed it, until the next one', async function () {
+				await server.announcement.update(reqAdmin, ANNOUNCEMENT);
+				// Saved times are to the second, so backdate it to tell the next one apart
+				const backdated = new Date(server.announcement.current!.updatedAt - 2 * SECOND);
+				await server.db.updateTable('settings').set({ updatedTime: backdated }).where('name', '=', 'announcement').execute();
+				await server.announcement.init();
+
+				const first = server.announcement.current!;
+				assert.strictEqual(first.updatedAt, backdated.getTime());
+				assert.isNull(server.announcement.getForVisitor(makeVisitorReq(first.updatedAt)));
+
+				const second = await server.announcement.update(reqAdmin, { ...ANNOUNCEMENT, theme: 'info' });
+				assert.deepEqual(server.announcement.getForVisitor(makeVisitorReq(first.updatedAt)), second);
+			});
+
+			it('should remove it when saved with an empty message', async function () {
+				await server.announcement.update(reqAdmin, ANNOUNCEMENT);
+				assert.isNull(await server.announcement.update(reqAdmin, { ...ANNOUNCEMENT, message: '  ' }));
+				assert.isNull(server.announcement.getForVisitor(makeVisitorReq()));
+
+				// As if restarted
+				await server.announcement.init();
+				assert.isNull(server.announcement.current);
 			});
 		});
 	});

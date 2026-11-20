@@ -3,7 +3,7 @@ import z from 'zod';
 import type { Database } from '#server/db.ts';
 import { logger } from '#server/logger.ts';
 
-export type SettingName = 'clashAPI' | 'battleCollector' | 'liveMeta' | 'metricWeights';
+export type SettingName = 'clashAPI' | 'battleCollector' | 'liveMeta' | 'metricWeights' | 'announcement';
 
 export type SavedSetting = {
 	/**

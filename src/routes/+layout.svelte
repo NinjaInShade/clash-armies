@@ -5,6 +5,7 @@
 	import { sineInOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { createAppState } from '#client/state.svelte.ts';
+	import AnnouncementBanner from '#components/AnnouncementBanner.svelte';
 	import FeedbackBanner from '#components/FeedbackBanner.svelte';
 	import Footer from '#components/Nav/Footer.svelte';
 	import Nav from '#components/Nav/Nav.svelte';
@@ -40,7 +41,8 @@
 		}
 	});
 
-	const alerts = [];
+	let dismissedAnnouncement = $state<number | null>(null);
+	const announcement = $derived(data.announcement?.updatedAt === dismissedAnnouncement ? null : data.announcement);
 
 	async function ackArmyNotification(notification: ArmyNotification) {
 		try {
@@ -120,14 +122,11 @@
 
 <Nav />
 
-<FeedbackBanner />
-
-{#if alerts.length}
-	<div class="alerts">
-		<div class="container">
-			<!-- TODO -->
-		</div>
-	</div>
+{#if announcement}
+	<AnnouncementBanner {announcement} onDismissed={() => (dismissedAnnouncement = announcement.updatedAt)} />
+{:else}
+	<!-- One banner at a time, so wait until any announcement is dismissed -->
+	<FeedbackBanner />
 {/if}
 
 {@render children()}
@@ -190,10 +189,6 @@
 		mask: var(--mask);
 		/** So padding-right isn't less when there's a scrollbar */
 		scrollbar-gutter: stable;
-	}
-
-	.alerts {
-		padding: 24px var(--side-padding);
 	}
 
 	@media (max-width: 450px) {

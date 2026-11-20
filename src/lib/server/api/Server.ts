@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { CronJob } from 'cron';
+import { AnnouncementAPI } from '#server/api/AnnouncementAPI.ts';
 import { ArmyAPI } from '#server/api/ArmyAPI.ts';
 import { ClashAdminAPI } from '#server/api/ClashAdminAPI.ts';
 import { LiveMetaAdminAPI } from '#server/api/LiveMetaAdminAPI.ts';
@@ -46,6 +47,7 @@ export class Server {
 	public user: UserAPI;
 	public notification: NotificationAPI;
 	public sitemap: SitemapAPI;
+	public announcement: AnnouncementAPI;
 	public gameData: GameData;
 
 	public clashAPI: ClashAPI;
@@ -76,6 +78,7 @@ export class Server {
 		this.user = new UserAPI(this);
 		this.notification = new NotificationAPI(this);
 		this.sitemap = new SitemapAPI(this);
+		this.announcement = new AnnouncementAPI(this);
 
 		this.gameData = new GameData(this, this.settings.gameData);
 
@@ -111,6 +114,7 @@ export class Server {
 		await this.army.init();
 		await this.user.init();
 		await this.notification.init();
+		await this.announcement.init();
 
 		// Before the sitemap, which includes its pages
 		await this.liveMeta.init();

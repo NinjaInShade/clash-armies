@@ -3,6 +3,7 @@ import os from 'node:os';
 import type { MetricWeights } from '#server/api/ArmyMetricsAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import { getDatabaseStats, type DatabaseStats } from '#server/dbStats.ts';
+import type { Announcement } from '#shared/announcement.ts';
 import type { Unit, TownHall } from '#shared/gameData.ts';
 import { DAY, HOUR, MINUTE, SECOND } from '#shared/utils.ts';
 import type { PageServerLoad } from './$types';
@@ -16,6 +17,7 @@ export type AppStats = {
 	units: Unit[];
 	townHalls: TownHall[];
 	metricWeights: MetricWeights;
+	announcement: Announcement | null;
 	database: DatabaseStats;
 };
 
@@ -88,6 +90,7 @@ async function getAppStats(server: Server) {
 		units: server.gameData.units,
 		townHalls: server.gameData.townHalls,
 		metricWeights: server.army.metrics.metricWeights,
+		announcement: server.announcement.current,
 		database,
 	};
 }

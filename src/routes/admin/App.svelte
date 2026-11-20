@@ -2,9 +2,10 @@
 	import Table from '#components/Table.svelte';
 	import THWidgetDisplay from '#components/THWidgetDisplay.svelte';
 	import UnitTableDisplay from '#components/UnitTableDisplay.svelte';
-	import { formatBytes, formatNumber } from '#shared/format.ts';
+	import { formatBytes, formatNumber, formatTime } from '#shared/format.ts';
 	import type { Unit, TownHall } from '#shared/gameData.ts';
 	import type { AppStats } from './+page.server';
+	import EditAnnouncement from './EditAnnouncement.svelte';
 	import EditMetricWeights from './EditMetricWeights.svelte';
 	import StatsCard from './StatsCard.svelte';
 
@@ -119,6 +120,19 @@
 			</svg>
 		</StatsCard>
 	</div>
+</section>
+
+<section class="announcement">
+	<div class="table-above">
+		<div>
+			<h2>Announcement</h2>
+			<p class="body">
+				{appStats.announcement ? `Last changed ${formatTime(appStats.announcement.updatedAt)}` : ''}
+			</p>
+		</div>
+		<div class="actions"></div>
+	</div>
+	<EditAnnouncement announcement={appStats.announcement} />
 </section>
 
 <section class="armies-by-th">

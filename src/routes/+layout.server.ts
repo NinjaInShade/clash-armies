@@ -22,5 +22,6 @@ export const load: LayoutServerLoad = async (req) => {
 		heroes: server.gameData.heroes,
 		user,
 		userNotifications,
+		announcement: server.announcement.getForVisitor(req),
 	};
 };
