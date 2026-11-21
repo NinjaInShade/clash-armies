@@ -1,11 +1,19 @@
-import { ARMIES_PAGE_SIZE } from '#shared/utils.ts';
 import type { PageServerLoad } from './$types';
+
+const SHOW_NEWEST_ARMIES = 5;
 
 export const load: PageServerLoad = async (req) => {
 	const server = req.locals.server;
 
-	const query = server.army.parseArmyListQuery(req.url.searchParams);
-	const { armies, total } = await server.army.getArmies(req, { ...query, limit: ARMIES_PAGE_SIZE });
+	const [leaders, newest] = await Promise.all([
+		server.liveMeta.getTownHallLeaders(req),
+		server.army.getArmies(req, { sort: 'new', limit: SHOW_NEWEST_ARMIES }),
+	]);
+	const { battlesThisWeek, trackedPlayers, listedArmies } = server.liveMeta.summary;
 
-	return { armies, total };
+	return {
+		leaders,
+		newestArmies: newest.armies,
+		stats: { battlesThisWeek, trackedPlayers, listedArmies, communityArmies: newest.total },
+	};
 };

@@ -73,6 +73,12 @@ export type LiveMetaListingStats = Pick<LiveMetaArmyStats, 'battles' | 'players'
 	townHallThreeStarRate: number;
 	/** Whether it has the most battles of its town hall's ranked armies (i.e. its usage, which the rank doesn't consider) */
 	mostUsed: boolean;
+	/**
+	 * Its 3-star rate against its own town hall only (0 to 1), unlike `threeStarRate` which includes battles against higher town halls, which are harder to 3-star.
+	 *
+	 * Null when every battle was against its own town hall (so it's `threeStarRate`), or too few were (under `minStatBattles`).
+	 */
+	sameTownHallThreeStarRate: number | null;
 };
 /**
  * Everything an API army's page shows about its battles (see `LiveMetaAPI.getArmyStats`), computed from the battles themselves.

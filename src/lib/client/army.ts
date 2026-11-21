@@ -165,14 +165,14 @@ export function getTags(army: ArmyModel) {
 			tags.push({ label: 'Live meta', colour: 'orange' });
 			return tags;
 		}
-		const { rank, battles, players, threeStarRate, mostUsed } = army.listingStats;
+		const { rank, battles, threeStarRate, townHallThreeStarRate, avgDestruction, mostUsed } = army.listingStats;
 		tags.push({ label: `#${rank}`, colour: 'orange' });
 		if (mostUsed) {
 			tags.push({ label: 'Most used', colour: 'orange' });
 		}
-		tags.push({ label: `3★ ${Math.round(threeStarRate * 100)}%`, colour: 'orange' });
+		tags.push({ label: `3★ ${Math.round(threeStarRate * 100)}% (avg ${Math.round(townHallThreeStarRate * 100)}%)`, colour: 'orange' });
+		tags.push({ label: `${Math.round(avgDestruction)}% destruction`, colour: 'orange' });
 		tags.push({ label: formatCount(battles, 'battle'), colour: 'orange' });
-		tags.push({ label: formatCount(players, 'player'), colour: 'orange' });
 	} else {
 		tags.push({ label: `TH${army.townHall}` });
 		tags.push({ label: armyStats.type });

@@ -127,6 +127,7 @@ describe('Live meta pages', function () {
 			legendLeague: false,
 			players: 20,
 			mostUsed: false,
+			sameTownHallThreeStarRate: null,
 		});
 		assert.include(armies[0].listingStats, { rank: 1, mostUsed: true, townHallThreeStarRate: 48 / 63 }, 'has the most battles (23)');
 	});
@@ -229,10 +230,23 @@ describe('Live meta pages', function () {
 		}
 	});
 
+	it("should give each town hall's best army, with its usage over time", async function () {
+		const leaders = await server.liveMeta.getTownHallLeaders(req);
+		assert.deepEqual(
+			leaders.map(({ army }) => army.id),
+			[await armyIdOf(first)]
+		);
+		const [{ army, dailyUsage }] = leaders;
+		assert.include(army.listingStats, { rank: 1, battles: 23, mostUsed: true });
+		assert.isEmpty(dailyUsage, 'the town hall has too few battles to give a share');
+	});
+
 	it('should summarise the town halls with listings, what their armies use, and the battles this week', async function () {
-		const { townHalls, used, battlesThisWeek } = server.liveMeta.summary;
+		const { townHalls, listedArmies, used, battlesThisWeek, trackedPlayers } = server.liveMeta.summary;
 		assert.deepEqual(townHalls, [18]);
+		assert.strictEqual(listedArmies, 2);
 		assert.strictEqual(battlesThisWeek, 63);
+		assert.strictEqual(trackedPlayers, 0);
 
 		assert.deepEqual(used.heroes, ['Barbarian King', 'Archer Queen', 'Grand Warden', 'Dragon Duke']);
 		assert.includeMembers(used.troops, ['Archer', 'Barbarian']);
@@ -289,7 +303,18 @@ describe('Live meta pages', function () {
 				assert.include(stats, { battles: 28, threeStars: 23 });
 				assert.deepEqual(stats!.sameTownHall, { battles: 23, threeStars: 23 });
 				assert.strictEqual(stats!.townHallThreeStarRate, 48 / 68);
+
+				// Its card too
+				const { armies } = await server.liveMeta.getListing(req, { townHall: 18 });
+				assert.strictEqual(armies[0].listingStats?.sameTownHallThreeStarRate, 1);
+				assert.isNull(armies[1].listingStats?.sameTownHallThreeStarRate, 'every battle was against its own town hall');
+
+				// Not with too few against its own town hall to say
+				server.liveMeta.config = { ...server.liveMeta.config, minStatBattles: 24 };
+				const { armies: fewer } = await server.liveMeta.getListing(req, { townHall: 18 });
+				assert.isNull(fewer[0].listingStats?.sameTownHallThreeStarRate);
 			} finally {
+				server.liveMeta.config = { ...server.liveMeta.config, minStatBattles: DEFAULT_API_ARMY_CONFIG.minStatBattles };
 				await server.db.deleteFrom('api_battles').where('archetypeId', '=', first).where('defenderTh', '=', 19).execute();
 				await server.liveMeta.runListing(NOW);
 			}

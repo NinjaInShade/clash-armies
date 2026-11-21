@@ -1,14 +1,12 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
-	import ImgClanCastle from '#assets/ui/clan-castle.webp';
+	import ImgLegends from '#assets/ui/league-legend.webp';
 	import { thImgURL } from '#client/assets.ts';
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import { formatNumber } from '#shared/format.ts';
-	import type { AppState } from '#types';
 	import CtxMenu from './ArmyActionsMenu.svelte';
+	import ArmyCardExtraUnits from './ArmyCardExtraUnits.svelte';
 	import ArmyTags from './ArmyTags.svelte';
 	import CommentsCount from './CommentsCount.svelte';
-	import HeroDisplay from './HeroDisplay.svelte';
 	import OpenInGameButton from './OpenInGameButton.svelte';
 	import ShareButton from './ShareButton.svelte';
 	import UnitsList from './UnitsList.svelte';
@@ -20,7 +18,6 @@
 	};
 	const { model }: Props = $props();
 
-	const app = getContext<AppState>('app');
 	const downloads = $derived(formatNumber(model.openLinkClicks + model.copyLinkClicks));
 
 	let menuBtn = $state<HTMLButtonElement>();
@@ -32,18 +29,7 @@
 </script>
 
 {#snippet extraUnits()}
-	{#if model.ccUnits.length > 0}
-		<li class="clan-castle">
-			<img src={ImgClanCastle} alt="Clash of clans clan castle" title="Has clan castle" />
-		</li>
-	{/if}
-	{#each app.gameData.index.heroes.names as hero (hero)}
-		{#if model.hasHero(hero)}
-			<li>
-				<HeroDisplay name={hero} />
-			</li>
-		{/if}
-	{/each}
+	<ArmyCardExtraUnits {model} />
 {/snippet}
 
 <li class="army-card">
@@ -51,6 +37,9 @@
 		<div class="top">
 			<a class="title-container" href="/armies/{model.id}">
 				<img src={thImgURL(model.townHall, 'small')} alt="Town hall {model.townHall}" class="town-hall" title="Town hall {model.townHall}" />
+				{#if model.listingStats?.legendLeague}
+					<img src={ImgLegends} alt="Legend League" class="league" title="From Legend League battles" />
+				{/if}
 				<h3>{model.name}</h3>
 				<span class="downloads">
 					<svg width="14" height="15" viewBox="0 0 14 15" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -158,6 +147,13 @@
 					max-height: 26px;
 				}
 
+				& .league {
+					flex-shrink: 0;
+					width: auto;
+					max-height: 25px;
+					margin: 0 1px 0 2px;
+				}
+
 				& h3 {
 					color: var(--primary-400);
 					font-size: 18px;
@@ -225,21 +221,6 @@
 			& > div {
 				display: flex;
 				gap: 0.5em;
-			}
-		}
-
-		& .clan-castle {
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			background-color: #3d3d3d;
-			border-radius: 4px;
-			padding: 4px;
-			width: var(--unit-size);
-
-			& img {
-				max-height: 48px;
-				width: auto;
 			}
 		}
 

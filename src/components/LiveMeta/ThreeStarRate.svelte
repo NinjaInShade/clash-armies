@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import ImgStar from '#assets/ui/bb-star.webp';
 
 	type Props = {
@@ -12,8 +13,10 @@
 		 * @default "3-star rate"
 		 */
 		label?: string;
+		/** Shown at the end of the label's row, e.g. a related rate */
+		aside?: Snippet;
 	};
-	const { rate, average, label = '3-star rate' }: Props = $props();
+	const { rate, average, label = '3-star rate', aside }: Props = $props();
 
 	const percent = $derived(Math.round(rate * 100));
 </script>
@@ -35,7 +38,10 @@
 			<span class="average" style:left="{Math.round(average * 100)}%"></span>
 		{/if}
 	</div>
-	<small>{label}</small>
+	<div class="caption">
+		<small>{label}</small>
+		{@render aside?.()}
+	</div>
 </div>
 
 <style>
@@ -111,6 +117,14 @@
 			}
 		}
 
+		& .caption {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 8px;
+			align-self: stretch;
+		}
+
 		& small {
 			color: var(--grey-400);
 			font-size: 12px;
@@ -118,6 +132,7 @@
 			font-weight: 600;
 			text-transform: uppercase;
 			letter-spacing: 0.03em;
+			white-space: nowrap;
 		}
 	}
 </style>

@@ -9,6 +9,7 @@ const SPAN_UNITS = [
 ] as const;
 
 const numberFormat = new Intl.NumberFormat('en-GB');
+const compactNumberFormat = new Intl.NumberFormat('en-GB', { notation: 'compact' });
 const dateTimeFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -19,6 +20,13 @@ const monthFormat = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'num
  */
 export function formatNumber(value: number) {
 	return numberFormat.format(value);
+}
+
+/**
+ * A number shortened to its rough size, e.g. "950", "1.2k" or "12k"
+ */
+export function formatCompactNumber(value: number) {
+	return compactNumberFormat.format(value);
 }
 
 /**

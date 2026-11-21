@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import type { RequestEvent } from '@sveltejs/kit';
 import { sql } from 'kysely';
-import { ArmyModel, type Army, type LiveMetaArmyStats, type LiveMetaChoice } from '#models/Army.svelte.ts';
+import { ArmyModel, type LiveMetaListingStats, type Army, type LiveMetaArmyStats, type LiveMetaChoice } from '#models/Army.svelte.ts';
 import { UnitModel } from '#models/Unit.svelte.ts';
 import type { ArmyFilters } from '#server/api/ArmyAPI.ts';
 import type { Server } from '#server/api/Server.ts';
@@ -78,6 +78,18 @@ type ArchetypeAnalysis = {
 type ArmyStatsArchetype = Pick<ArchetypeRow, 'id' | 'townHall' | 'status'> & { statusChangedAt: Date; firstListedAt: Date | null; rank: number | null };
 
 /**
+ * What a town hall's armies are compared against (see {@link LiveMetaAPI.getTownHallTotals}).
+ */
+type TownHallTotals = {
+	/** Every counted battle of the town hall */
+	battles: number;
+	/** Over those battles (0 to 1) */
+	threeStarRate: number;
+	/** The most battles of any of its ranked armies, null without any */
+	mostBattles: number | null;
+};
+
+/**
  * A real battle's army standing in for an archetype.
  *
  * This is that armies recommended choices (see {@link LiveMetaAPI.getRecommendedArmy}).
@@ -94,10 +106,24 @@ type RecommendedArmy = {
 export type LiveMetaSummary = {
 	/** Town halls with armies on their listing, highest first */
 	townHalls: number[];
+	/** Armies on listings, across every town hall */
+	listedArmies: number;
 	/** What armies on listings use, i.e. which unit pages have armies (matching the filters, see `filterArmies`) */
 	used: LiveMetaUsed;
 	/** Battles collected in the last 7 days */
 	battlesThisWeek: number;
+	/** Players whose battles are collected */
+	trackedPlayers: number;
+};
+
+/** An army on a listing */
+export type ListedArmy = Army & { listingStats: LiveMetaListingStats };
+
+/** A town hall's best listed army, i.e. ranked #1 */
+export type TownHallLeader = {
+	army: ListedArmy;
+	/** See `LiveMetaArmyStats.dailyUsage` */
+	dailyUsage: number[];
 };
 
 /**
@@ -121,16 +147,16 @@ type GetListingOptions = LiveMetaFilters & {
 	page?: number;
 };
 
-/**
- * What a town hall's armies are compared against (see {@link LiveMetaAPI.getTownHallTotals}).
- */
-type TownHallTotals = {
-	/** Every counted battle of the town hall */
+type ListingRow = {
+	armyId: number | null;
+	townHall: number;
+	rank: number | null;
 	battles: number;
-	/** Over those battles (0 to 1) */
-	threeStarRate: number;
-	/** The most battles of any of its ranked armies, null without any */
-	mostBattles: number | null;
+	threeStars: number;
+	sameThBattles: number;
+	sameThThreeStars: number;
+	players: number;
+	avgDestruction: number;
 };
 
 /**
@@ -167,6 +193,18 @@ const USAGE_ROLLING_DAYS = 7;
  */
 const MIN_USAGE_TOWN_HALL_BATTLES = 500;
 
+const LISTING_COLUMNS = [
+	'ar.armyId',
+	's.townHall',
+	's.rank',
+	's.battles',
+	's.threeStars',
+	's.sameThBattles',
+	's.sameThThreeStars',
+	's.players',
+	's.avgDestruction',
+] as const;
+
 /**
  * Live Meta API, dealing with armies made from collected API battles (i.e. `armies.source = 'api'`).
  */
@@ -182,7 +220,13 @@ export class LiveMetaAPI {
 	/** The last listing run, null until one has finished */
 	public lastRun: ListingRun | null = null;
 	/** See {@link LiveMetaSummary} (refreshed on startup and after each run) */
-	public summary: LiveMetaSummary = { townHalls: [], used: { heroes: [], troops: [], spells: [], sieges: [], equipment: [], pets: [] }, battlesThisWeek: 0 };
+	public summary: LiveMetaSummary = {
+		townHalls: [],
+		listedArmies: 0,
+		used: { heroes: [], troops: [], spells: [], sieges: [], equipment: [], pets: [] },
+		battlesThisWeek: 0,
+		trackedPlayers: 0,
+	};
 
 	private server: Server;
 	private log: Logger;
@@ -213,7 +257,7 @@ export class LiveMetaAPI {
 	 *
 	 * NOTE: ranks can have gaps, e.g. a top archetype that couldn't be listed (no valid recommended army), or one filtered out.
 	 */
-	public async getListing(req: RequestEvent, options: GetListingOptions = {}): Promise<{ armies: Army[]; total: number }> {
+	public async getListing(req: RequestEvent, options: GetListingOptions = {}): Promise<{ armies: ListedArmy[]; total: number }> {
 		const { limit = this.config.maxListSize, page = 1, townHall, ...filters } = options;
 
 		// Start with filters, dropping those that don't apply, so a parsed list query (see `parseArmyListQuery`) can be passed as is
@@ -227,12 +271,36 @@ export class LiveMetaAPI {
 
 		const ordered = townHall ? listing.orderBy('s.rank') : listing.orderBy('s.score', 'desc').orderBy('s.townHall', 'desc').orderBy('s.rank');
 		const rows = await ordered
-			.select(['ar.armyId', 's.townHall', 's.rank', 's.battles', 's.threeStars', 's.players', 's.avgDestruction'])
+			.select(LISTING_COLUMNS)
 			.limit(limit)
 			.offset((page - 1) * limit)
 			.execute();
+
+		return { armies: await this.withListingStats(req, rows), total };
+	}
+
+	/**
+	 * Each town hall's best listed army (i.e. ranked #1), with their battles per day.
+	 *
+	 * Highest town hall first.
+	 */
+	public async getTownHallLeaders(req: RequestEvent): Promise<TownHallLeader[]> {
+		const rows = await this.listingQuery().select(LISTING_COLUMNS).orderBy('s.townHall', 'desc').orderBy('s.rank').execute();
+		const leaders = rows.filter((row, i) => row.townHall !== rows[i - 1]?.townHall);
+		const armies = await this.withListingStats(req, leaders);
+		const withStats = armies.map(async (army) => {
+			const stats = await this.getArmyStats(army.id);
+			return { army, dailyUsage: stats?.dailyUsage ?? [] };
+		});
+		return Promise.all(withStats);
+	}
+
+	/**
+	 * The armies of listing rows, in the same order, with their {@link Army.listingStats} attached.
+	 */
+	private async withListingStats(req: RequestEvent, rows: ListingRow[]): Promise<ListedArmy[]> {
 		if (!rows.length) {
-			return { armies: [], total };
+			return [];
 		}
 
 		const totals = await this.getTownHallTotals(rows.map((row) => row.townHall));
@@ -241,13 +309,13 @@ export class LiveMetaAPI {
 		const { armies } = await this.server.army.getArmies(req, { ids, source: 'api', limit: ids.length });
 		const armiesById = new Map(armies.map((army) => [army.id, army]));
 
-		const listed = rows.flatMap((row) => {
+		return rows.flatMap((row) => {
 			const army = armiesById.get(row.armyId!);
 			if (!army) {
 				return [];
 			}
 			const townHall = totals.get(row.townHall);
-			const listingStats = {
+			const listingStats: LiveMetaListingStats = {
 				rank: row.rank!,
 				battles: row.battles,
 				threeStarRate: row.threeStars / row.battles,
@@ -256,11 +324,23 @@ export class LiveMetaAPI {
 				legendLeague: this.isLegendLeague(row.townHall),
 				players: row.players,
 				mostUsed: row.battles === townHall?.mostBattles,
+				sameTownHallThreeStarRate: this.sameTownHallRate(row),
 			};
 			return [{ ...army, listingStats }];
 		});
+	}
 
-		return { armies: listed, total };
+	/**
+	 * A listed army's 3-star rate against its own town hall only (0 to 1).
+	 *
+	 * Null when there's nothing to add to its overall rate - every battle was against its own town hall, or too few were to say (as on its page).
+	 */
+	private sameTownHallRate(row: ListingRow) {
+		const againstHigher = row.battles - row.sameThBattles;
+		if (againstHigher <= 0 || row.sameThBattles < this.config.minStatBattles) {
+			return null;
+		}
+		return row.sameThThreeStars / row.sameThBattles;
 	}
 
 	/** Whether a town hall's counted battles are all from Legend League (i.e. its tier floor is Legend I) */
@@ -867,15 +947,32 @@ export class LiveMetaAPI {
 	}
 
 	private async refreshSummary(now = new Date()) {
-		const townHalls = await this.listingQuery().select('s.townHall').distinct().orderBy('s.townHall', 'desc').execute();
 		const weekAgo = new Date(+now - 7 * DAY);
-		const battles = await this.server.db
-			.selectFrom('api_battles')
-			.where('battleAt', '>=', weekAgo)
-			.where('battleAt', '<=', now)
-			.select((eb) => eb.fn.countAll<number>().as('count'))
-			.executeTakeFirst();
-		this.summary = { townHalls: townHalls.map((row) => row.townHall), used: await this.getUsed(), battlesThisWeek: Number(battles?.count ?? 0) };
+		const [listed, battles, players, used] = await Promise.all([
+			this.listingQuery()
+				.groupBy('s.townHall')
+				.select((eb) => ['s.townHall', eb.fn.countAll<number>().as('count')])
+				.orderBy('s.townHall', 'desc')
+				.execute(),
+			this.server.db
+				.selectFrom('api_battles')
+				.where('battleAt', '>=', weekAgo)
+				.where('battleAt', '<=', now)
+				.select((eb) => eb.fn.countAll<number>().as('count'))
+				.executeTakeFirst(),
+			this.server.db
+				.selectFrom('api_players')
+				.select((eb) => eb.fn.countAll<number>().as('count'))
+				.executeTakeFirst(),
+			this.getUsed(),
+		]);
+		this.summary = {
+			townHalls: listed.map((row) => row.townHall),
+			listedArmies: listed.reduce((total, row) => total + Number(row.count), 0),
+			used,
+			battlesThisWeek: Number(battles?.count ?? 0),
+			trackedPlayers: Number(players?.count ?? 0),
+		};
 	}
 
 	private async getUsed(): Promise<LiveMetaUsed> {
