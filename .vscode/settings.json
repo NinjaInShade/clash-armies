@@ -7,6 +7,7 @@
 		"canonicalisation",
 		"canonicalise",
 		"canonicalised",
+		"defence",
 		"Inno",
 		"Innodb",
 		"leaguetiers",
@@ -15,7 +16,8 @@
 		"pmax",
 		"Unranked",
 		"unrecognised",
-		"unstub"
+		"unstub",
+		"Untracks"
 	],
 	"editor.formatOnSave": true,
 	"editor.defaultFormatter": "oxc.oxc-vscode",
