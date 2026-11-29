@@ -23,13 +23,7 @@
 
 <section class="armies">
 	<div class="container">
-		<ArmyList
-			data={data.armies}
-			total={data.total}
-			bannerOptions={pageMeta.bannerOptions}
-			allowSearch
-			allowFilters={{ showTagsFilter: false, showGuideFilter: false }}
-		>
+		<ArmyList data={data.armies} total={data.total} bannerOptions={pageMeta.bannerOptions} allowSearch allowFilters={{ showTagsFilter: false }}>
 			{#snippet emptyState()}
 				<NotEnoughData description="Still collecting top player battles! The best {data.name} armies will start showing up soon. Check back later!" />
 			{/snippet}

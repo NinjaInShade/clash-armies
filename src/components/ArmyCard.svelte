@@ -11,6 +11,7 @@
 	import ShareButton from './ShareButton.svelte';
 	import UnitsList from './UnitsList.svelte';
 	import UnitTotals from './UnitTotals.svelte';
+	import VideoGuidesCount from './VideoGuidesCount.svelte';
 	import Votes from './Votes.svelte';
 
 	type Props = {
@@ -51,6 +52,10 @@
 					{downloads}
 				</span>
 			</a>
+			<!-- On phones the count moves up here -->
+			<span class="header-guides">
+				<VideoGuidesCount {model} />
+			</span>
 			<button class="context-menu-btn" aria-label="context-menu" bind:this={menuBtn} onclick={toggleContextMenu}>
 				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 16">
 					<path
@@ -80,6 +85,9 @@
 		<div>
 			<Votes {model} />
 			<CommentsCount {model} />
+			<span class="footer-guides">
+				<VideoGuidesCount {model} />
+			</span>
 		</div>
 		<div>
 			<ShareButton {model} />
@@ -220,7 +228,35 @@
 
 			& > div {
 				display: flex;
+				align-items: center;
 				gap: 0.5em;
+			}
+
+			& .footer-guides {
+				display: contents;
+			}
+
+			& :global(.video-guides-count) {
+				margin-left: 0.25em;
+			}
+		}
+
+		& .header-guides {
+			display: none;
+			flex-shrink: 0;
+		}
+
+		& .context-menu-btn {
+			margin-left: auto;
+		}
+
+		@media (max-width: 480px) {
+			& .header-guides {
+				display: block;
+			}
+
+			& .controls .footer-guides {
+				display: none;
 			}
 		}
 

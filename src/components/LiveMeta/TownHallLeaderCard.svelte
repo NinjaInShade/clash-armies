@@ -7,6 +7,7 @@
 	import ShareButton from '#components/ShareButton.svelte';
 	import Sparkline from '#components/Sparkline.svelte';
 	import UnitsList from '#components/UnitsList.svelte';
+	import VideoGuidesCount from '#components/VideoGuidesCount.svelte';
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import type { TownHallLeader } from '#server/api/LiveMetaAPI.ts';
 	import { formatCount } from '#shared/format.ts';
@@ -66,6 +67,7 @@
 	</a>
 
 	<footer>
+		<VideoGuidesCount {model} />
 		<a class="utility-btn regular" href={townHallPage}>See all TH{army.townHall}</a>
 		<ShareButton {model} />
 		<OpenInGameButton {model} />
@@ -207,9 +209,14 @@
 			grid-area: foot;
 			display: flex;
 			justify-content: flex-end;
+			align-items: center;
 			gap: 8px;
 			padding: 12px 16px;
 			border-top: var(--divider);
+
+			& :global(.video-guides-count) {
+				margin-right: auto;
+			}
 		}
 
 		@media (max-width: 800px) {

@@ -20,6 +20,8 @@ export type Army = {
 	copyLinkClicks: number;
 	name: string;
 	townHall: number;
+	/** The army's identity, null until computed */
+	signature: string | null;
 	/**
 	 * Whether this army has a guide.
 	 * Always present, regardless of whether full guide content was fetched.
@@ -58,6 +60,8 @@ export type Army = {
 	userBookmarked: boolean;
 	/** Live meta stats for its card, for API armies on live meta listings (see `LiveMetaAPI.getListing`) */
 	listingStats?: LiveMetaListingStats;
+	/** Amount of YouTube videos with an army like this one */
+	videoGuides: number;
 };
 /**
  * The live meta stats an API army's card shows, for armies on live meta listings.
@@ -185,6 +189,7 @@ export class ArmyModel {
 	public id?: number;
 	public source: Army['source'] = 'user';
 	public listingStats?: LiveMetaListingStats;
+	public videoGuides = 0;
 	public username?: string;
 	public createdBy?: number;
 	public createdTime?: Date;
@@ -223,6 +228,7 @@ export class ArmyModel {
 			this.source = data.source;
 		}
 		this.listingStats = data?.listingStats;
+		this.videoGuides = data?.videoGuides ?? 0;
 		this.username = data?.username;
 		this.createdBy = data?.createdBy;
 		this.createdTime = data?.createdTime;

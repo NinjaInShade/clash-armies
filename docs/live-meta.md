@@ -94,13 +94,14 @@ A quirk of the Clash of Clans API to know about is that a battle between two tra
 
 ## 4. Storage overview
 
-| Table                       | What it holds                                                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `api_players`               | Tracked players - town hall, tier, trophies, when polled / profile fetched, etc...                                                         |
-| `api_battles`               | One row per battle - share code, archetype, attacker/defender town halls, attacker tier and trophies, stars, destruction, duration, etc... |
-| `api_archetypes`            | One row per signature - town hall, listing status, custom name, the `armies` row shown for it, etc...                                      |
-| `api_archetype_scores`      | The latest listing run's scores and ranks (replaced every run)                                                                             |
-| `armies` (`source = 'api'`) | The army shown for a listed archetype (owned by the system user)                                                                           |
+| Table                       | What it holds                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api_players`               | Tracked players - town hall, tier, trophies, when polled / profile fetched, etc...                                                                      |
+| `api_battles`               | One row per battle - share code, archetype, attacker/defender town halls, attacker tier and trophies, stars, destruction, duration, etc...              |
+| `api_archetypes`            | One row per signature - town hall, listing status, custom name, the `armies` row shown for it, etc...                                                   |
+| `api_archetype_scores`      | The latest listing run's scores and ranks (replaced every run)                                                                                          |
+| `armies` (`source = 'api'`) | The army shown for a listed archetype (owned by the system user)                                                                                        |
+| `youtube_*`                 | YouTube guides - creators, their videos, the army links in them, and which armies those match (see [YouTube guides](#13-youtube-guides-videoguidesapi)) |
 
 `api_battles` is the big one (hundreds of thousands of rows a month)
 
@@ -274,6 +275,39 @@ The admin panel has useful information and controls related to live meta for mon
 Any configs that can be changed at runtime are persisted in the `settings` table, so therefore will apply even after a restart.
 
 Any relevant config changes wait for any listing run to finish first, so a run never uses part old and part new config.
+
+## 13. YouTube guides (`VideoGuidesAPI`)
+
+Army links in creators' YouTube videos are matched to armies (API _and_ community), so army pages can show videos of an army like theirs.
+
+NOTE: without `YOUTUBE_API_KEY` set, nothing is scanned (and channels can't be added).
+
+- Creators are in `youtube_channels` (a few seeded off the bat, then managed from an admin page)
+- `YouTubeAPI` wraps the YouTube Data API v3
+  - The default quota is 10,000 units a day, a run normally uses well under 100, and requests stop at a 9,000 budget
+- Runs hourly, after the listing job (as it can create and refresh API armies to match):
+  1. Lists each channel's new uploads within a certain window (to keep guides up-to-date and relevant), storing every video and the army links in its description
+  2. Refreshes stored videos (YouTube's policies require refreshing stored data within 30 days), more often while new (creators often add/fix links after uploading), deleting those gone from YouTube or out of the window
+  3. Works out every video army's town hall(s) again, then matches it to every army with the same signature at any of them, with a similarity score, replacing the last run's matches
+
+### Town halls
+
+Share codes don't include the town hall, so it's worked out (`analyseVideoArmy`) from:
+
+- the town hall(s) the title names (e.g. "TH17", "Town Hall 19s")
+- the town halls the army is valid at (unlocks, capacities), and of those, which it nearly fills every troop of (guides typically link whole armies)
+
+Consecutive town halls' troop capacities are typically very close to each other, so a full army also looks "nearly full" a town hall or two above. Without a title to go on, it's the _lowest_ it nearly fills, plus any above with the _same_ troop capacity (e.g. TH18 and TH19), which it fills just as well, so it's matched at each. Failing that, the lowest it's valid at.
+
+### Similarity (`armySimilarity`)
+
+Matching is already gated on the signature (town hall + core troops), so the score is about the rest of the army - each part (support troops, spells, equipment, pets, siege, clan castle) by how much of the bigger of the two they share, weighted towards support troops and spells (what players vary most within the same army), then equipment.
+
+- Support troops (every troop but the core ones), spells and the clan castle are compared by housing space, support troops out of at least 10% of the troop capacity (so one extra troop isn't the whole part being different)
+- Heroes aren't compared, as nearly every army brings every hero (and the equipment shows which anyway), and pets are compared by the hero they go with
+- Optional parts only one army has are left out, as community armies often leave them out (e.g. no clan castle)
+- Sieges match if the two share one, as share codes can list several but armies on the site keep one
+- Only matches of at least `MIN_SIMILARITY` are shown
 
 ## Final takeaways
 

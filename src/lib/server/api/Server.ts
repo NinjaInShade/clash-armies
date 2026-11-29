@@ -8,6 +8,7 @@ import { LiveMetaAPI } from '#server/api/LiveMetaAPI.ts';
 import { NotificationAPI } from '#server/api/NotificationAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
+import { VideoGuidesAPI } from '#server/api/VideoGuidesAPI.ts';
 import { deleteExpiredSessions } from '#server/auth/session.ts';
 import { BattleCollector, type BattleCollectorSettings } from '#server/clash/BattleCollector.ts';
 import { maintainBattlePartitions, rebuildFinishedBattlePartition, BATTLE_PARTITION_REBUILD_HOUR } from '#server/clash/battlePartitions.ts';
@@ -18,6 +19,7 @@ import { logger, type Logger } from '#server/logger.ts';
 import { migration } from '#server/migration/index.ts';
 import { migrate } from '#server/migration/migrator.ts';
 import { SettingsStore } from '#server/settingsStore.ts';
+import { YouTubeAPI, type YouTubeAPISettings } from '#server/youtube/YouTubeAPI.ts';
 
 /**
  * Settings to configure the server.
@@ -26,6 +28,7 @@ type ServerSettings = {
 	gameData?: GameDataSettings;
 	clash?: ClashAPISettings;
 	battleCollector?: BattleCollectorSettings;
+	youtube?: YouTubeAPISettings;
 };
 
 type GetSafeRedirectOptions = {
@@ -56,6 +59,9 @@ export class Server {
 	public battleCollector: BattleCollector;
 	public liveMeta: LiveMetaAPI;
 	public liveMetaAdmin: LiveMetaAdminAPI;
+
+	public youtubeAPI: YouTubeAPI;
+	public videoGuides: VideoGuidesAPI;
 
 	/**
 	 * The ID of the system user, set on startup.
@@ -88,6 +94,9 @@ export class Server {
 		this.battleCollector = new BattleCollector(this, this.settings.battleCollector);
 		this.liveMeta = new LiveMetaAPI(this);
 		this.liveMetaAdmin = new LiveMetaAdminAPI(this);
+
+		this.youtubeAPI = new YouTubeAPI(this.settings.youtube);
+		this.videoGuides = new VideoGuidesAPI(this);
 
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();
@@ -135,7 +144,7 @@ export class Server {
 		await this.user.dispose();
 		await this.army.dispose();
 
-		await Promise.all([this.battleCollector.dispose(), this.clashAPI.dispose()]);
+		await Promise.all([this.battleCollector.dispose(), this.clashAPI.dispose(), this.youtubeAPI.dispose()]);
 
 		this.hourlyTaskJob.stop();
 		await this.db.destroy();
@@ -207,6 +216,14 @@ export class Server {
 				// Not fatal, the listings just stay as they were until the next run
 				this.log.error('Failed to run the live meta listing:', err);
 			}
+		}
+
+		// After listing, as it can create and refresh API armies to match
+		try {
+			await this.videoGuides.run();
+		} catch (err) {
+			// Not fatal, the videos and matches just stay as they were until the next run
+			this.log.error('Failed to run YouTube guides:', err);
 		}
 
 		const duration = Date.now() - start;

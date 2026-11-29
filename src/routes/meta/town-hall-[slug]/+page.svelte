@@ -29,7 +29,7 @@
 			total={data.total}
 			bannerOptions={pageMeta.bannerOptions}
 			allowSearch
-			allowFilters={{ showTHFilter: false, showTagsFilter: false, showGuideFilter: false }}
+			allowFilters={{ showTHFilter: false, showTagsFilter: false }}
 		>
 			{#snippet emptyState()}
 				<NotEnoughData description="Still collecting top player battles! The best town hall {townHall} armies will start showing up soon. Check back later!" />

@@ -182,4 +182,105 @@ export default function migration(runStep: MigrationFn) {
         await sql`ALTER TABLE army_metrics DROP INDEX IF EXISTS fk_army_metrics_metric_name`.execute(db);
         await sql`DROP TABLE IF EXISTS metrics`.execute(db);
     });
+    // Automatic YouTube army guides
+    // 9) Creators whose uploads are scanned for army links (being in this table means being scanned)
+    runStep(88, `
+        CREATE TABLE youtube_channels (
+            -- Channel ID
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            -- Without the @ (NULL if the channel has none)
+            handle VARCHAR(100) NULL,
+            title VARCHAR(100) NOT NULL,
+            thumbnailUrl VARCHAR(255) NULL,
+            -- Every channel has a playlist of its uploads, which is how videos are listed
+            uploadsPlaylistId VARCHAR(34) NOT NULL,
+            -- Last time its details (title etc...) were fetched
+            fetchedAt TIMESTAMP NULL,
+            -- Last time its uploads were listed
+            lastScannedAt TIMESTAMP NULL,
+            -- NULL for seeded channels, or if their account is gone
+            addedBy INT NULL,
+            addedTime TIMESTAMP NOT NULL DEFAULT NOW(),
+            CONSTRAINT fk_youtube_channels_added_by FOREIGN KEY (addedBy) REFERENCES users (id) ON DELETE SET NULL
+        )
+    `);
+    // 10) Uploads of those channels within the time window, with or without army links (so each is only fetched once)
+    runStep(89, `
+        CREATE TABLE youtube_videos (
+            id VARCHAR(11) NOT NULL PRIMARY KEY,
+            channelId VARCHAR(24) NOT NULL,
+            title VARCHAR(150) NOT NULL,
+            publishedAt TIMESTAMP NOT NULL,
+            durationSec MEDIUMINT UNSIGNED NOT NULL,
+            viewCount INT UNSIGNED NOT NULL,
+            -- Last time its details were fetched (YouTube's policies require refreshing stored data at least every 30 days)
+            fetchedAt TIMESTAMP NOT NULL,
+            CONSTRAINT fk_youtube_videos_channel_id FOREIGN KEY (channelId) REFERENCES youtube_channels (id) ON DELETE CASCADE
+        )
+    `);
+    // 11) Army links found in a video's description, one row per distinct army
+    runStep(90, `
+        CREATE TABLE youtube_video_armies (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            videoId VARCHAR(11) NOT NULL,
+            -- Order in the description, from 0
+            position TINYINT UNSIGNED NOT NULL,
+            -- NOTE: share codes don't include the town hall, so it's worked out from the title
+            -- and army every time they're matched, as it depends on game data, which can change
+            shareCode VARCHAR(512) NOT NULL,
+            CONSTRAINT unique_youtube_video_armies_video_share_code UNIQUE (videoId, shareCode),
+            CONSTRAINT fk_youtube_video_armies_video_id FOREIGN KEY (videoId) REFERENCES youtube_videos (id) ON DELETE CASCADE
+        )
+    `);
+    // 12) Which armies (API and community) each video army matches, and how closely
+    runStep(91, `
+        CREATE TABLE youtube_army_matches (
+            videoArmyId INT NOT NULL,
+            armyId INT NOT NULL,
+            -- 0 to 1
+            similarity FLOAT NOT NULL,
+            -- Hidden by an admin (e.g. a wrong match)
+            hidden BOOLEAN NOT NULL DEFAULT FALSE,
+            PRIMARY KEY (videoArmyId, armyId),
+            CONSTRAINT fk_youtube_army_matches_video_army_id FOREIGN KEY (videoArmyId) REFERENCES youtube_video_armies (id) ON DELETE CASCADE,
+            CONSTRAINT fk_youtube_army_matches_army_id FOREIGN KEY (armyId) REFERENCES armies (id) ON DELETE CASCADE
+        )
+    `);
+    // 13) Seed creators (more can be added from the admin panel later)
+    runStep(92, async (db) => {
+        const channels = [
+            { idWithoutPrefix: 'Fn8X8ddUJxFbzdywMmK6IQ', handle: 'SirMooseGaming', title: 'Sir Moose Gaming' },
+            { idWithoutPrefix: 'QJJGSWnPUCb8uKV_MoJeOA', handle: 'BlueprintCoC', title: 'Blueprint CoC' },
+            { idWithoutPrefix: 'XqIe8YrT3zw8f3W73Q7qhg', handle: 'CorruptYT', title: 'CorruptYT' },
+            { idWithoutPrefix: 'LKKvlo0yK8OgWvjCiZQ3sA', handle: 'itzueng-clashofclans', title: 'iTzu [ENG] - Clash of Clans' },
+            { idWithoutPrefix: 'g1dn1GQJpXhmrJI_Z6FURg', handle: 'Sturge', title: 'Sturge' },
+            { idWithoutPrefix: '85aYbNSFjsJdxfpxgQr8tA', handle: 'JudoSloth', title: 'Judo Sloth Gaming' },
+            { idWithoutPrefix: 'JBboGVe7LDwNuQ02L4zmbQ', handle: 'ClashBashing', title: 'Clash Bashing' },
+            { idWithoutPrefix: 'j36AB2gZB0T-3flRor6elw', handle: 'aky16gaming', title: 'Aky16 Gaming' },
+            { idWithoutPrefix: 'OigsbKiByxFZMpzQ-BdYqQ', handle: 'hookedtoclash', title: 'HookedToClash' },
+            { idWithoutPrefix: 'XAu08SgEedCcZHXdZpbV-A', handle: 'mcduffygaming1110', title: 'MCDUFFY GAMING' },
+            { idWithoutPrefix: 'WcAaw5gtYYfaEe2_ctB6wg', handle: 'opi333coc', title: 'Opi' },
+            { idWithoutPrefix: 'Fi3w8g5RTXtfhvR1TNrGaw', handle: 'aceclashofclans', title: 'Ace' },
+            { idWithoutPrefix: 'k5n4jxXY7girY-jYDBSLrQ', handle: 'apkseriespro', title: 'Apk Series Pro' },
+            { idWithoutPrefix: 'hsLWX9WH_soMte5iMUJIDw', handle: 'marinaulenglish', title: 'marinaul (english)' },
+            { idWithoutPrefix: 'wMPczpFS_-KUA9GkrqsNPA', handle: 'habibi.9999', title: 'Clash With HABIBI' },
+            { idWithoutPrefix: 'UuS5x_yHmfXpXZSWtb0_dw', handle: 'clashsilu', title: 'CLASH SILU' },
+            { idWithoutPrefix: 'LFv2fNT-P3KA5FVpdBhaEQ', handle: 'clashwithakash8443', title: 'Clash With Akash' },
+            { idWithoutPrefix: 'TZkh6z-fGpNuFCSgZ2rEYQ', handle: 'proclashers007', title: 'Pro Clashers' },
+            { idWithoutPrefix: 'ZNH1Dk8RdQYwj7ELiPUzxA', handle: 'thestealthyt', title: 'The Stealth' },
+            { idWithoutPrefix: 'pdilnwgc6uiQWb1LjEsTnw', handle: 'revivegamingcoc', title: 'Revive Gaming - Clash of Clans' },
+            { idWithoutPrefix: 'qbtonUfSbmj3z6EtlQkFQw', handle: 'angrygoblinyt', title: 'AngryGoblin' },
+        ];
+        await db
+            .insertInto('youtube_channels')
+            .values(channels.map((channel) => {
+                return {
+                    id: `UC${channel.idWithoutPrefix}`,
+                    handle: channel.handle,
+                    title: channel.title,
+                    uploadsPlaylistId: `UU${channel.idWithoutPrefix}`,
+                }
+            }))
+            .execute();
+    });
 }

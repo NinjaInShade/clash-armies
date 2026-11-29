@@ -52,7 +52,7 @@
 
 <section class="army">
 	<div class="container">
-		<ViewArmy {army} liveMeta={data.liveMeta} liveMetaArmyOptions={data.liveMetaArmyOptions} />
+		<ViewArmy {army} liveMeta={data.liveMeta} liveMetaArmyOptions={data.liveMetaArmyOptions} videoGuides={data.videoGuides} />
 	</div>
 </section>
 

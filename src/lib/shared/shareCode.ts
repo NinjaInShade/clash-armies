@@ -399,6 +399,12 @@ export function apiArmyName(units: ResolvedUnit[], troopCapacity: number): strin
 	return support.length ? `${name} with ${support.map((clashId) => names.get(clashId)).join(' + ')}` : name;
 }
 
+/** An army's default name at the given town hall */
+export function generatedName(units: ResolvedUnit[], townHall: number, gameData: StaticGameData) {
+	const troopCapacity = gameData.index.townHalls.byLevel(townHall)?.troopCapacity ?? 0;
+	return apiArmyName(units, troopCapacity) || `Town Hall ${townHall} army`;
+}
+
 /**
  * Returns a list of sorted clash IDs (for units of the given type) taking at least
  * `percent` of that type's total housing space, or of `capacity` when that's more.

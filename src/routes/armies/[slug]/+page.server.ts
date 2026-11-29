@@ -16,5 +16,7 @@ export const load: PageServerLoad = async (req) => {
 	const liveMeta = army.source === 'api' ? await server.liveMeta.getArmyStats(army.id) : null;
 	const liveMetaArmyOptions = liveMeta ? armyOptions(new ArmyModel(server.gameData, army).toResolvedShareCode(), army.townHall, server.gameData) : null;
 
-	return { army, liveMeta, liveMetaArmyOptions };
+	const videoGuides = await server.videoGuides.getArmyGuides(army, { includeHidden: req.locals.hasRoles('admin') });
+
+	return { army, liveMeta, liveMetaArmyOptions, videoGuides };
 };

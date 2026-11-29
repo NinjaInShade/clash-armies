@@ -6,6 +6,7 @@
 	import LiveMetaTab from './LiveMeta.svelte';
 	import ProcessTab from './Process.svelte';
 	import ServerTab from './Server.svelte';
+	import YouTubeTab from './YouTube.svelte';
 
 	const { data }: { data: PageData } = $props();
 	const { serverStats, processStats, appStats } = $derived(data);
@@ -63,6 +64,11 @@
 					name: 'live-meta',
 					label: 'Live Meta',
 					component: LiveMetaTab,
+				},
+				{
+					name: 'youtube',
+					label: 'YouTube',
+					component: YouTubeTab,
 				},
 			]}
 		/>

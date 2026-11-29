@@ -185,8 +185,8 @@ describe('Live meta pages', function () {
 
 	it('should ignore filters that only apply to community armies', async function () {
 		// As a page passes them, parsed from its URL
-		const query = server.army.parseArmyListQuery(new URLSearchParams({ hasGuide: 'true', tags: 'Farming' }));
-		assert.include(query, { hasGuide: true });
+		const query = server.army.parseArmyListQuery(new URLSearchParams({ tags: 'Farming' }));
+		assert.deepInclude(query, { tags: ['Farming'] });
 		const { total } = await server.liveMeta.getListing(req, { ...query, townHall: 18 });
 		assert.strictEqual(total, 2);
 	});

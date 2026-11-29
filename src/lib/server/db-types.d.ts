@@ -301,6 +301,42 @@ export interface Users {
   username: string;
 }
 
+export interface YoutubeArmyMatches {
+  armyId: number;
+  hidden: Generated<number>;
+  similarity: number;
+  videoArmyId: number;
+}
+
+export interface YoutubeChannels {
+  addedBy: Generated<number | null>;
+  addedTime: Generated<Date>;
+  fetchedAt: Generated<Date | null>;
+  handle: Generated<string | null>;
+  id: string;
+  lastScannedAt: Generated<Date | null>;
+  thumbnailUrl: Generated<string | null>;
+  title: string;
+  uploadsPlaylistId: string;
+}
+
+export interface YoutubeVideoArmies {
+  id: Generated<number>;
+  position: number;
+  shareCode: string;
+  videoId: string;
+}
+
+export interface YoutubeVideos {
+  channelId: string;
+  durationSec: number;
+  fetchedAt: Date;
+  id: string;
+  publishedAt: Date;
+  title: string;
+  viewCount: number;
+}
+
 export interface DB {
   __migration__: _Migration;
   api_archetype_scores: ApiArchetypeScores;
@@ -335,4 +371,8 @@ export interface DB {
   units: Units;
   user_roles: UserRoles;
   users: Users;
+  youtube_army_matches: YoutubeArmyMatches;
+  youtube_channels: YoutubeChannels;
+  youtube_video_armies: YoutubeVideoArmies;
+  youtube_videos: YoutubeVideos;
 }

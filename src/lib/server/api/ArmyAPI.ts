@@ -37,6 +37,8 @@ export type GetArmiesOptions = {
 	sort?: 'new' | 'score';
 	/** Only fetch armies for this town hall */
 	townHall?: number;
+	/** Only fetch armies with any of these signatures */
+	signatures?: string[];
 	/**
 	 * Only fetch armies containing *all* of these units (by id).
 	 * A unit can be a troop, spell or a siege machine.
@@ -57,7 +59,7 @@ export type GetArmiesOptions = {
 	 */
 	attackType?: 'Ground' | 'Air' | 'Hybrid';
 	/**
-	 * Only fetch armies which have a guide.
+	 * Only fetch armies which have a guide (user-submitted, or a YouTube video automatically detected).
 	 *
 	 * Will function correctly regardless of the `includeGuideContent` option.
 	 */
@@ -228,9 +230,12 @@ export class ArmyAPI {
 		};
 	}
 
-	public async getArmies(req: RequestEvent, options: GetArmiesOptions = {}): Promise<{ armies: Army[]; total: number }> {
+	/**
+	 * @param req should be passed in for any request (null outside of a request, e.g. a background job)
+	 */
+	public async getArmies(req: RequestEvent | null, options: GetArmiesOptions = {}): Promise<{ armies: Army[]; total: number }> {
 		const { includeGuideContent = false, includeFullComments = false } = options;
-		const userId = req.locals.user?.id ?? null;
+		const userId = req?.locals.user?.id ?? null;
 
 		// For performance, fetching happens in two steps:
 		// (1) Filter, sort and paginate the armies, resolving just the ids of the matching page.
@@ -369,7 +374,7 @@ export class ArmyAPI {
 			.leftJoin('army_metrics as metric_ol', (join) => join.onRef('metric_ol.armyId', '=', 'a.id').on('metric_ol.name', '=', 'open-link-click'))
 			.where('a.id', 'in', pageIds)
 			.groupBy('a.id')
-			.select(['a.id', 'a.source', 'a.name', 'a.townHall', 'a.banner', 'a.createdBy', 'a.createdTime', 'a.updatedTime'])
+			.select(['a.id', 'a.source', 'a.name', 'a.townHall', 'a.signature', 'a.banner', 'a.createdBy', 'a.createdTime', 'a.updatedTime'])
 			.select((eb) => [
 				this.armyScoreSQL({
 					votes: sql.ref('av.votes'),
@@ -406,6 +411,8 @@ export class ArmyAPI {
 		const rowsById = new Map(rows.map((row) => [row.id, row]));
 		const armies = pageIds.map((id) => rowsById.get(id)).filter((army) => army !== undefined);
 
+		const videoGuides = await this.server.videoGuides.countArmyGuides(pageIds);
+
 		for (const army of armies) {
 			army.equipment ??= [];
 			army.pets ??= [];
@@ -422,6 +429,9 @@ export class ArmyAPI {
 			army.userBookmarked = army.userBookmarked === 1;
 			// @ts-expect-error data is 0/1 number when it's queried from the database // TODO: I think TINYINT(1) should just be returning a boolean?
 			army.hasGuide = army.hasGuide === 1;
+
+			// @ts-expect-error query doesn't return this, but the type expects it
+			army.videoGuides = videoGuides.get(army.id) ?? 0;
 		}
 
 		return { armies, total };
@@ -443,6 +453,7 @@ export class ArmyAPI {
 			search,
 			attackType,
 			hasGuide,
+			signatures = [],
 			noSuperTroops,
 			noEpicEquipment,
 			hasClanCastle,
@@ -464,6 +475,9 @@ export class ArmyAPI {
 		}
 		if (townHall) {
 			query = query.where('a.townHall', '=', townHall);
+		}
+		if (signatures.length) {
+			query = query.where('a.signature', 'in', signatures);
 		}
 		if (search) {
 			// Escape LIKE wildcards in the (user-provided) search term.
@@ -553,7 +567,12 @@ export class ArmyAPI {
 			);
 		}
 		if (hasGuide) {
-			query = query.where((eb) => eb.exists(eb.selectFrom('army_guides as ag2').whereRef('ag2.armyId', '=', 'a.id').select('ag2.id')));
+			query = query.where((eb) =>
+				eb.or([
+					eb.exists(eb.selectFrom('army_guides as ag2').whereRef('ag2.armyId', '=', 'a.id').select('ag2.id')),
+					eb.exists(this.server.videoGuides.shownMatchesSQL().where('m.armyId', '=', sql.ref<number>('a.id')).select('m.armyId')),
+				])
+			);
 		}
 		if (noSuperTroops) {
 			query = query.where((eb) => {

@@ -17,8 +17,7 @@ import { analyseChoices, isNearFullTroopsSQL, recommendBattles, type ArmyChoice 
 import { LEGEND_I_TIER } from '#server/clash/battles.ts';
 import type { Database } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
-import type { StaticGameData } from '#shared/gameData.ts';
-import { apiArmyName, parseShareCode, resolveShareCode, type ResolvedShareCode } from '#shared/shareCode.ts';
+import { generatedName, parseShareCode, resolveShareCode, type ResolvedShareCode } from '#shared/shareCode.ts';
 import { BANNERS, DAY, HOUR, formatDuration, type UnitPageSegment } from '#shared/utils.ts';
 import { validateArmy } from '#shared/validation.ts';
 
@@ -138,7 +137,7 @@ export type LiveMetaUsed = Record<UnitPageSegment, string[]>;
  *
  * NOTE: they're matched against an API army's troops, i.e. its recommended army, which is what's shown.
  */
-export type LiveMetaFilters = Omit<ArmyFilters, 'ids' | 'source' | 'username' | 'hasGuide' | 'tags'>;
+export type LiveMetaFilters = Omit<ArmyFilters, 'ids' | 'source' | 'username' | 'signatures' | 'tags'>;
 
 type GetListingOptions = LiveMetaFilters & {
 	/** @default the config's `maxListSize` */
@@ -261,7 +260,7 @@ export class LiveMetaAPI {
 		const { limit = this.config.maxListSize, page = 1, townHall, ...filters } = options;
 
 		// Start with filters, dropping those that don't apply, so a parsed list query (see `parseArmyListQuery`) can be passed as is
-		const matching = this.server.army.filterArmies({ ...filters, hasGuide: undefined, tags: undefined, source: 'api' });
+		const matching = this.server.army.filterArmies({ ...filters, tags: undefined, source: 'api' });
 		let listing = this.listingQuery().where('a.id', 'in', matching.select('a.id'));
 		if (townHall) {
 			listing = listing.where('s.townHall', '=', townHall);
@@ -1215,14 +1214,6 @@ export function rollingShare(part: number[], whole: number[], days: number, minW
 		}
 	}
 	return shares;
-}
-
-/**
- * An API army's default name.
- */
-function generatedName(units: ResolvedShareCode['units'], townHall: number, gameData: StaticGameData) {
-	const troopCapacity = gameData.index.townHalls.byLevel(townHall)?.troopCapacity ?? 0;
-	return apiArmyName(units, troopCapacity) || `Town Hall ${townHall} army`;
 }
 
 /**

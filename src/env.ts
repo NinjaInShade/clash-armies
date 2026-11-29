@@ -36,6 +36,10 @@ export const variables = defineEnvVars({
 		schema: optionalString,
 		description: 'Clash of Clans API token (created at https://developer.clashofclans.com) - see `ClashAPI` for use cases',
 	},
+	YOUTUBE_API_KEY: {
+		schema: optionalString,
+		description: 'YouTube Data API v3 key (created at https://console.cloud.google.com), used to find YouTube army guides in videos - see `YouTubeAPI`',
+	},
 	// Dev only
 	DB_PORT: {
 		schema: devOnly(z.coerce.number<string>().int()),

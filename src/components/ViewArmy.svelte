@@ -11,6 +11,7 @@
 	import LiveMetaStats from '#components/LiveMeta/LiveMetaStats.svelte';
 	import RenameApiArmy from '#components/LiveMeta/RenameApiArmy.svelte';
 	import { ArmyModel, type Army, type LiveMetaArmyStats } from '#models/Army.svelte.ts';
+	import type { VideoGuide } from '#server/api/VideoGuidesAPI.ts';
 	import { formatDate } from '#shared/format.ts';
 	import { YOUTUBE_URL_REGEX } from '#shared/utils.ts';
 	import type { AppState } from '#types';
@@ -27,6 +28,7 @@
 	import ShareButton from './ShareButton.svelte';
 	import UnitsList from './UnitsList.svelte';
 	import UnitTotals from './UnitTotals.svelte';
+	import VideoGuides from './VideoGuides.svelte';
 	import Votes from './Votes.svelte';
 
 	type Props = {
@@ -39,8 +41,10 @@
 		liveMeta?: LiveMetaArmyStats | null;
 		/** Which option of each live meta choice the army uses, by choice key */
 		liveMetaArmyOptions?: Record<string, string[]> | null;
+		/** YouTube videos with an army like this one */
+		videoGuides?: VideoGuide[];
 	};
-	const { army, liveMeta = null, liveMetaArmyOptions = null }: Props = $props();
+	const { army, liveMeta = null, liveMetaArmyOptions = null, videoGuides = [] }: Props = $props();
 
 	const app = getContext<AppState>('app');
 	const model = $derived.by(() => {
@@ -195,6 +199,20 @@
 					<HeroDisplayFull {hero} {model} />
 				{/if}
 			{/each}
+		</div>
+	</section>
+{/if}
+
+{#if videoGuides.length}
+	<section class="dashed dashed-section" id="video-guides">
+		<header>
+			<h2 class="dashed dashed-title">
+				<img src={IconYoutube} alt="Youtube icon" class="youtube-icon" />
+				Video guides
+			</h2>
+		</header>
+		<div>
+			<VideoGuides guides={videoGuides} armyId={army.id} />
 		</div>
 	</section>
 {/if}
@@ -558,6 +576,10 @@
 			grid-template-columns: repeat(1, auto);
 			row-gap: 16px;
 		}
+	}
+
+	.dashed-title .youtube-icon {
+		max-height: 18px;
 	}
 
 	.guide {
