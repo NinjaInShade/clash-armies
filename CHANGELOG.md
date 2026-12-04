@@ -1,3 +1,15 @@
+## [0.14.0] - 2026-12-04
+
+- Add automatic linking of YouTube guides to armies
+- Add live meta functionality
+  - Collect ranked battles from the Clash of Clans API
+  - Rank the best armies at every town hall hourly from collected ranked battles
+  - Add army pages with battle stats, usage over time and popular choices
+  - Add pages by town hall and by unit
+  - Add best ranked armies from each town hall on the home page
+- Overhaul home page UI
+- Add site announcements
+
 ## [0.13.2] - 2026-11-16
 
 - Add town hall 19
