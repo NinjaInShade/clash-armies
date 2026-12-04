@@ -1,5 +1,5 @@
 <script lang="ts">
-	const LAST_UPDATED = '9 October 2026';
+	const LAST_UPDATED = '4 December 2026';
 	const CONTACT_EMAIL = 'support@clasharmies.com';
 </script>
 
@@ -25,6 +25,12 @@
 			your account if needed. We also store the content you create, such as your profile, armies and comments. Your profile, armies and comments are public.
 		</p>
 		<p>Like most websites, our server keeps basic logs, such as IP addresses and browser information, to keep the site running and prevent abuse.</p>
+
+		<h2>YouTube</h2>
+		<p>
+			Clash Armies uses YouTube API Services to find army guides on YouTube. We store public details of videos and channels, such as titles, descriptions,
+			thumbnails and the army links in them, and refresh or delete them regularly. We don't access your YouTube or Google account.
+		</p>
 
 		<h2>Ads</h2>
 		<p>
