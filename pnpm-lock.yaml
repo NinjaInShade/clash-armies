@@ -218,8 +218,8 @@ importers:
         specifier: 1.2.2
         version: 1.2.2
       cron:
-        specifier: 4.4.0
-        version: 4.4.0
+        specifier: 4.4.2
+        version: 4.4.2
       date-fns:
         specifier: 4.4.0
         version: 4.4.0
@@ -1168,8 +1168,8 @@ packages:
       typescript:
         optional: true
 
-  cron@4.4.0:
-    resolution: {integrity: sha512-fkdfq+b+AHI4cKdhZlppHveI/mgz2qpiYxcm+t5E5TsxX7QrLS1VE0+7GENEk9z0EeGPcpSciGv6ez24duWhwQ==}
+  cron@4.4.2:
+    resolution: {integrity: sha512-sXlg/D5CdX7M4q3isDCbBD3XCHXExr3yBFwfZ1xaSe/IUVd3DmsnVzeSRjLlJeohbK+j4UtdKmY9k735RMl5XQ==}
     engines: {node: '>=18.x'}
 
   cross-spawn@7.0.6:
@@ -2810,7 +2810,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  cron@4.4.0:
+  cron@4.4.2:
     dependencies:
       '@types/luxon': 3.7.1
       luxon: 3.7.2
