@@ -76,7 +76,7 @@
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.15.0",
 		"kysely-codegen": "^0.20.0",
-		"oxfmt": "^0.73.0",
+		"oxfmt": "^0.81.0",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
 		"svelte-eslint-parser": "^1.13.0",
