@@ -3,8 +3,8 @@
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import ArmyList from '#components/Armies/ArmyList.svelte';
 	import NotEnoughData from '#components/Armies/NotEnoughData.svelte';
-	import PaginatedCanonical from '#components/Armies/PaginatedCanonical.svelte';
 	import NoMoreArmiesBanner from '#components/LiveMeta/NoMoreArmiesBanner.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
@@ -12,15 +12,12 @@
 	const pageMeta = $derived(ARMY_PAGES.meta.townHall(townHall));
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Town hall {townHall} meta - armies top players win with - Clash of clans</title>
-	<meta
-		name="description"
-		content="Browse Town Hall {townHall} armies winning the most ranked battles right now. Real TH{townHall} armies from real top-player battles, updated every hour."
-	/>
-</svelte:head>
-
-<PaginatedCanonical href="https://clasharmies.com/meta/town-hall-{townHall}" />
+<PageMeta
+	title="Town hall {townHall} meta - armies top players win with - Clash of clans"
+	description="Browse Town Hall {townHall} armies winning the most ranked battles right now. Real TH{townHall} armies from real top-player battles, updated every hour."
+	canonical="/meta/town-hall-{townHall}"
+	paginated
+/>
 
 <section class="armies">
 	<div class="container">

@@ -52,7 +52,6 @@
 		return untrack(() => new ArmyModel(app.gameData, army));
 	});
 
-	const stats = $derived(model.getStats());
 	const heroes = $derived(app.gameData.index.heroes.names.filter((hero) => model.hasHero(hero)));
 
 	const editable = $derived(app.user && model.source === 'user' && (app.user.id === model.createdBy || app.user.hasRoles('admin')));
@@ -98,10 +97,6 @@
 		menuOpen = !menuOpen;
 	}
 </script>
-
-<svelte:head>
-	<title>ClashArmies • {model.name} • TH{model.townHall} {stats.type} army attack strategy</title>
-</svelte:head>
 
 <section class="banner">
 	<picture>

@@ -3,6 +3,7 @@
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import Banner from '#components/Armies/Banner.svelte';
 	import BrowseSections from '#components/Armies/BrowseSections.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { AppState } from '#types';
 
 	const app = getContext<AppState>('app');
@@ -21,11 +22,11 @@
 	});
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Browse Clash of Clans Armies by unit</title>
-	<meta name="description" content="Browse the best Clash of Clans armies by Hero, Equipment, Pet, Troop, Spell and Siege machine." />
-	<link rel="canonical" href="https://clasharmies.com/armies/browse" />
-</svelte:head>
+<PageMeta
+	title="Browse Clash of Clans Armies by unit"
+	description="Browse the best Clash of Clans armies by Hero, Equipment, Pet, Troop, Spell and Siege machine."
+	canonical="/armies/browse"
+/>
 
 <section class="browse">
 	<div class="container">

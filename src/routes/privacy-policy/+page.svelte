@@ -1,13 +1,14 @@
 <script lang="ts">
+	import PageMeta from '#components/PageMeta.svelte';
 	const LAST_UPDATED = '4 December 2026';
 	const CONTACT_EMAIL = 'support@clasharmies.com';
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Privacy policy</title>
-	<meta name="description" content="Learn what data Clash Armies collects, why it's collected, how it's used, and the choices you have." />
-	<link rel="canonical" href="https://clasharmies.com/privacy-policy" />
-</svelte:head>
+<PageMeta
+	title="Privacy policy"
+	description="Learn what data Clash Armies collects, why it's collected, how it's used, and the choices you have."
+	canonical="/privacy-policy"
+/>
 
 <section>
 	<div class="container">

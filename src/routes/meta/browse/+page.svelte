@@ -3,6 +3,7 @@
 	import Banner from '#components/Armies/Banner.svelte';
 	import BrowseSections from '#components/Armies/BrowseSections.svelte';
 	import NotEnoughData from '#components/Armies/NotEnoughData.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import { UNIT_PAGE_TYPES, type UnitPageSegment } from '#shared/utils.ts';
 	import type { PageData } from './$types';
 
@@ -28,14 +29,11 @@
 	const isEmpty = $derived(sections.every((section) => !section.links.length));
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Browse Clash of Clans Meta Armies by unit</title>
-	<meta
-		name="description"
-		content="Browse the Clash of Clans armies top players win with by Hero, Equipment, Pet, Troop, Spell and Siege machine. Real armies from real top-player battles, updated every hour."
-	/>
-	<link rel="canonical" href="https://clasharmies.com/meta/browse" />
-</svelte:head>
+<PageMeta
+	title="Browse Clash of Clans Meta Armies by unit"
+	description="Browse the Clash of Clans armies top players win with by Hero, Equipment, Pet, Troop, Spell and Siege machine. Real armies from real top-player battles, updated every hour."
+	canonical="/meta/browse"
+/>
 
 <section class="browse">
 	<div class="container">

@@ -1,12 +1,13 @@
 <script lang="ts">
 	import ImgBarbGold from '#assets/ui/barb-gold.webp';
+	import PageMeta from '#components/PageMeta.svelte';
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Roadmap</title>
-	<meta name="description" content="Explore upcoming features and planned improvements to the Clash Armies tool. See what's next and help shape the future." />
-	<link rel="canonical" href="https://clasharmies.com/roadmap" />
-</svelte:head>
+<PageMeta
+	title="Roadmap"
+	description="Explore upcoming features and planned improvements to the Clash Armies tool. See what's next and help shape the future."
+	canonical="/roadmap"
+/>
 
 <section>
 	<div class="container">

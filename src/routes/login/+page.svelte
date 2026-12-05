@@ -1,16 +1,14 @@
 <script lang="ts">
 	import ImgSwords from '#assets/ui/swords.webp';
 	import GoogleLoginButton from '#components/GoogleLoginButton.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Login • Save & Create Clash of Clans Armies</title>
-	<meta
-		name="description"
-		content="Log in to create powerful Clash of Clans armies, vote on top strategies, save your favorites, and view your Clash profile stats. Join the community!"
-	/>
-	<link rel="canonical" href="https://clasharmies.com/login" />
-</svelte:head>
+<PageMeta
+	title="Login • Save & Create Clash of Clans Armies"
+	description="Log in to create powerful Clash of Clans armies, vote on top strategies, save your favorites, and view your Clash profile stats. Join the community!"
+	canonical="/login"
+/>
 
 <section>
 	<div class="container">

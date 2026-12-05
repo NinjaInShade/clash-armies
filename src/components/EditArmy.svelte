@@ -192,10 +192,6 @@
 	}
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Army creator</title>
-</svelte:head>
-
 <svelte:window onkeydown={onKeyDown} />
 
 <section class="banner">

@@ -22,6 +22,24 @@ export const SUPER_TO_REGULAR: Record<string, string> = {
 	'Super Yeti': 'Yeti',
 };
 
+/**
+ * Path of a paginated list's canonical URL, from the path of its unpaginated page (e.g. "/armies") and the current query params.
+ *
+ * Page 2+ of the *unfiltered* list gets a self-referencing canonical so crawlers index the
+ * armies only reachable there, instead of treating every page as a duplicate of page 1.
+ *
+ * Filtered views collapse to the plain list entirely, page number included - keeping `?page=2` on a filtered
+ * view would point at a real URL holding a different set of armies, which feels worse than not paginating at all.
+ */
+export function paginatedCanonical(path: string, params: Pick<URLSearchParams, 'keys' | 'get'>): string {
+	const isFiltered = Array.from(params.keys()).some((key) => key !== 'page');
+	if (isFiltered) {
+		return path;
+	}
+	const parsed = Number(params.get('page'));
+	return Number.isInteger(parsed) && parsed > 1 ? `${path}?page=${parsed}` : path;
+}
+
 export const ARMY_EDIT_FILLER = 14;
 export const HOLD_ADD_SPEED = 150;
 export const HOLD_REMOVE_SPEED = 150;

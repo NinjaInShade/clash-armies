@@ -2,19 +2,17 @@
 	import { getContext } from 'svelte';
 	import EditArmy from '#components/EditArmy.svelte';
 	import GoogleLoginButton from '#components/GoogleLoginButton.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { AppState } from '#types';
 
 	const app = getContext<AppState>('app');
 </script>
 
-<svelte:head>
-	<!-- Note: title tag lives within the EditArmy component -->
-	<meta
-		name="description"
-		content="Build your own Clash of Clans army with our simple and intuitive builder. Choose troops, spells, heroes, and write a guide to share with the community - or just plan your perfect attack."
-	/>
-	<link rel="canonical" href="https://clasharmies.com/army-builder" />
-</svelte:head>
+<PageMeta
+	title="Army creator"
+	description="Build your own Clash of Clans army with our simple and intuitive builder. Choose troops, spells, heroes, and write a guide to share with the community - or just plan your perfect attack."
+	canonical="/army-builder"
+/>
 
 <section class="army" class:loggedIn={Boolean(app.user)}>
 	<div class="container">

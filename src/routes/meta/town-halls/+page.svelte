@@ -3,6 +3,7 @@
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import Banner from '#components/Armies/Banner.svelte';
 	import LinkGrid from '#components/Armies/LinkGrid.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import { MIN_RANKED_TOWN_HALL } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 
@@ -18,14 +19,11 @@
 	);
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Live Meta for every Town Hall - Clash of Clans</title>
-	<meta
-		name="description"
-		content="Browse the Clash of Clans armies top players win with, by Town Hall. Real armies from real top-player battles, updated every hour."
-	/>
-	<link rel="canonical" href="https://clasharmies.com/meta/town-halls" />
-</svelte:head>
+<PageMeta
+	title="Live Meta for every Town Hall - Clash of Clans"
+	description="Browse the Clash of Clans armies top players win with, by Town Hall. Real armies from real top-player battles, updated every hour."
+	canonical="/meta/town-halls"
+/>
 
 <section class="town-halls">
 	<div class="container">

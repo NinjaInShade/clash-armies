@@ -1,22 +1,19 @@
 <script lang="ts">
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import ArmyList from '#components/Armies/ArmyList.svelte';
-	import PaginatedCanonical from '#components/Armies/PaginatedCanonical.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
 	const pageMeta = ARMY_PAGES.community.popular;
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Top Rated Clash of Clans Armies - Most popular strategies</title>
-	<meta
-		name="description"
-		content="Browse the most popular Clash of Clans armies. Find what's working best across all Town Hall levels, for war, farming, and more!"
-	/>
-</svelte:head>
-
-<PaginatedCanonical href="https://clasharmies.com/armies/popular" />
+<PageMeta
+	title="Top Rated Clash of Clans Armies - Most popular strategies"
+	description="Browse the most popular Clash of Clans armies. Find what's working best across all Town Hall levels, for war, farming, and more!"
+	canonical="/armies/popular"
+	paginated
+/>
 
 <section class="armies">
 	<div class="container">

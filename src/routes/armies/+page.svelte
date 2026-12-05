@@ -1,22 +1,19 @@
 <script lang="ts">
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import ArmyList from '#components/Armies/ArmyList.svelte';
-	import PaginatedCanonical from '#components/Armies/PaginatedCanonical.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
 	const pageMeta = ARMY_PAGES.community.latest;
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Find Clash of Clans armies by troops, TH Level & Strategy!</title>
-	<meta
-		name="description"
-		content="Browse hundreds of user-created Clash of Clans armies. Filter by town hall, strategy, troop types, and more to find the perfect attack for any war or farming goal."
-	/>
-</svelte:head>
-
-<PaginatedCanonical href="https://clasharmies.com/armies" />
+<PageMeta
+	title="Find Clash of Clans armies by troops, TH Level & Strategy!"
+	description="Browse hundreds of user-created Clash of Clans armies. Filter by town hall, strategy, troop types, and more to find the perfect attack for any war or farming goal."
+	canonical="/armies"
+	paginated
+/>
 
 <section class="armies">
 	<div class="container">

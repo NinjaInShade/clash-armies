@@ -11,6 +11,7 @@
 	import TownHallLeaderCard from '#components/LiveMeta/TownHallLeaderCard.svelte';
 	import TownHallLeaderEmptyCard from '#components/LiveMeta/TownHallLeaderEmptyCard.svelte';
 	import LiveDot from '#components/Nav/LiveDot.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import { formatNumber } from '#shared/format.ts';
 	import { formatCompactNumber } from '#shared/format.ts';
@@ -44,14 +45,11 @@
 	]);
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Best Clash of Clans Armies & Strategies</title>
-	<meta
-		name="description"
-		content="Discover the best Clash of Clans armies - ranked every hour from real top player battles. Find top armies for CWL, current meta strategies, rising comps, and more, to dominate every attack."
-	/>
-	<link rel="canonical" href="https://clasharmies.com" />
-</svelte:head>
+<PageMeta
+	title="Best Clash of Clans Armies & Strategies"
+	description="Discover the best Clash of Clans armies - ranked every hour from real top player battles. Find top armies for CWL, current meta strategies, rising comps, and more, to dominate every attack."
+	canonical="/"
+/>
 
 <header class="home-hero">
 	<div class="container">

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import EditArmy from '#components/EditArmy.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { AppState } from '#types';
 	import type { PageData } from './$types';
 
@@ -10,10 +11,8 @@
 	const app = getContext<AppState>('app');
 </script>
 
-<svelte:head>
-	<!-- Note: title tag lives within the EditArmy component -->
-	<!-- Note: this route shouldn't be indexable so no point in meta:description/canonical tags -->
-</svelte:head>
+<!-- Note: this route shouldn't be indexable so no point in meta:description/canonical tags -->
+<PageMeta title="Army creator" />
 
 <section class="army">
 	<div class="container">

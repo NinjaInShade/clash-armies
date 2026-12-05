@@ -3,6 +3,7 @@
 	import ImgBarbKing from '#assets/ui/barb-king.webp';
 	import ImgExperience from '#assets/ui/experience.webp';
 	import Button from '#components/Button.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import TabStrip from '#components/TabStrip.svelte';
 	import { formatMonth } from '#shared/format.ts';
 	import type { AppState } from '#types';
@@ -23,14 +24,11 @@
 	}
 </script>
 
-<svelte:head>
-	<title>ClashArmies • {currentUser === username ? 'Account' : `Users • ${username}`}</title>
-	<meta
-		name="description"
-		content="View Clash of Clans armies and strategies shared by {username}. Discover top-rated builds, guides, and user contributions."
-	/>
-	<link rel="canonical" href="https://clasharmies.com/users/{username}" />
-</svelte:head>
+<PageMeta
+	title={currentUser === username ? 'Account' : `Users • ${username}`}
+	description="View Clash of Clans armies and strategies shared by {username}. Discover top-rated builds, guides, and user contributions."
+	canonical="/users/{username}"
+/>
 
 <header>
 	<div class="container">

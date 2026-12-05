@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageMeta from '#components/PageMeta.svelte';
 	import TabStrip from '#components/TabStrip.svelte';
 	import type { PageData } from './$types';
 	import AppTab from './App.svelte';
@@ -12,10 +13,8 @@
 	const { serverStats, processStats, appStats } = $derived(data);
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Admin panel</title>
-	<!-- Note: this route shouldn't be indexable so no point in meta:description/canonical tags -->
-</svelte:head>
+<!-- Note: this route shouldn't be indexable so no point in meta:description/canonical tags -->
+<PageMeta title="Admin panel" />
 
 <header>
 	<div class="container">

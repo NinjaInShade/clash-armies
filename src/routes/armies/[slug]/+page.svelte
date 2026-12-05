@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { onMount, getContext, untrack } from 'svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import ViewArmy from '#components/ViewArmy.svelte';
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import { PAGE_VIEW_METRIC } from '#shared/utils.ts';
@@ -17,6 +18,7 @@
 	});
 	const stats = $derived(model.getStats());
 
+	const title = $derived(`${model.name} • TH${model.townHall} ${stats.type} army attack strategy`);
 	const metaDescription = $derived.by(getMetaDescription);
 	const ogTitle = $derived(`${model.name}: A powerful Clash of Clans TH${model.townHall} ${stats.type} attack army`);
 	const ogDescription = $derived(metaDescription);
@@ -43,12 +45,7 @@
 	}
 </script>
 
-<svelte:head>
-	<meta name="description" content={metaDescription} />
-	<meta property="og:title" content={ogTitle} />
-	<meta property="og:description" content={ogDescription} />
-	<link rel="canonical" href="https://clasharmies.com/armies/{page.params.slug}" />
-</svelte:head>
+<PageMeta {title} description={metaDescription} canonical="/armies/{page.params.slug}" {ogTitle} {ogDescription} />
 
 <section class="army">
 	<div class="container">

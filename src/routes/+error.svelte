@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Button from '#components/Button.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 
 	let pageRef: HTMLElement | null = $state(null);
 
@@ -29,9 +30,7 @@
 	}
 </script>
 
-<svelte:head>
-	<title>ClashArmies • {page.status}</title>
-</svelte:head>
+<PageMeta title={String(page.status)} />
 
 <header bind:this={pageRef}>
 	<div class="container">

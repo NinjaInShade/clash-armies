@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import ArmyList from '#components/Armies/ArmyList.svelte';
-	import PaginatedCanonical from '#components/Armies/PaginatedCanonical.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { UnitPageType } from '#shared/utils.ts';
 	import type { PageData } from './$types';
 
@@ -35,12 +35,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>ClashArmies • {head.title} - Clash of Clans</title>
-	<meta name="description" content={head.description} />
-</svelte:head>
-
-<PaginatedCanonical href="https://clasharmies.com/armies/{page.params.type}/{page.params.slug}" />
+<PageMeta title="{head.title} - Clash of Clans" description={head.description} canonical="/armies/{page.params.type}/{page.params.slug}" paginated />
 
 <section class="armies">
 	<div class="container">

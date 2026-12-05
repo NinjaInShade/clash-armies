@@ -3,6 +3,7 @@
 	import { ARMY_PAGES } from '#client/pages.ts';
 	import Banner from '#components/Armies/Banner.svelte';
 	import LinkGrid from '#components/Armies/LinkGrid.svelte';
+	import PageMeta from '#components/PageMeta.svelte';
 	import type { AppState } from '#types';
 
 	const app = getContext<AppState>('app');
@@ -11,11 +12,11 @@
 	const links = $derived(app.gameData.townHalls.toReversed().map((th) => ARMY_PAGES.community.townHall(th.level).navOptions));
 </script>
 
-<svelte:head>
-	<title>ClashArmies • Best Clash of Clans Armies for every Town Hall</title>
-	<meta name="description" content="Browse Clash of Clans armies by Town Hall. Select a Town Hall level to view powerful attack strategies." />
-	<link rel="canonical" href="https://clasharmies.com/armies/town-halls" />
-</svelte:head>
+<PageMeta
+	title="Best Clash of Clans Armies for every Town Hall"
+	description="Browse Clash of Clans armies by Town Hall. Select a Town Hall level to view powerful attack strategies."
+	canonical="/armies/town-halls"
+/>
 
 <section class="town-halls">
 	<div class="container">
