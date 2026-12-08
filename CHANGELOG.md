@@ -1,3 +1,8 @@
+## [0.14.1] - 2026-12-08
+
+- Add new blacksmith level
+- Update dependencies
+
 ## [0.14.0] - 2026-12-04
 
 - Add automatic linking of YouTube guides to armies
