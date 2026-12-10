@@ -4,7 +4,7 @@
  * Types are inferred - consumers can import `GameData` and the entity types from here.
  */
 import { z } from 'zod';
-import { SQUAD_BARRACKS } from '#shared/gameData.ts';
+import { EQUIPMENT_RARITIES, SQUAD_BARRACKS } from '#shared/gameData.ts';
 
 // Primitives
 const slugString = z.string().min(1);
@@ -62,7 +62,7 @@ const EquipmentLevelSchema = z.object({
 const EquipmentSchema = z.object({
 	name: slugString,
 	hero: heroName,
-	epic: z.boolean(),
+	rarity: z.enum(EQUIPMENT_RARITIES),
 	clashId: z.int().nonnegative().nullable(),
 	levels: z.array(EquipmentLevelSchema).min(1),
 });

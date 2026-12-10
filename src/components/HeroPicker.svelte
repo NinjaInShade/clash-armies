@@ -4,7 +4,7 @@
 	import { EquipmentModel } from '#models/Equipment.svelte.ts';
 	import { PetModel } from '#models/Pet.svelte.ts';
 	import { pluralize } from '#shared/format.ts';
-	import type { Pet } from '#shared/gameData.ts';
+	import { compareEquipmentRarity, type Pet } from '#shared/gameData.ts';
 	import type { AppState } from '#types';
 	import ActionButton from './ActionButton.svelte';
 	import AddHero from './AddHero.svelte';
@@ -24,7 +24,7 @@
 	const _selectedEquipment = $derived(model.equipment.filter((eq) => eq.info.hero === hero));
 	const _selectedPets = $derived(model.pets.filter((p) => p.hero === hero));
 	const allEquipment = $derived(app.gameData.equipment.filter((eq) => eq.hero === hero));
-	const sortedEquipment = $derived([...allEquipment.filter((eq) => !eq.epic), ...allEquipment.filter((eq) => eq.epic)]);
+	const sortedEquipment = $derived(allEquipment.toSorted(compareEquipmentRarity));
 	const shown = $derived(shownHeroes.includes(hero));
 
 	function getEquipmentTitle(level: number, name: string, selected: EquipmentModel[]) {

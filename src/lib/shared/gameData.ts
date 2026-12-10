@@ -3,6 +3,15 @@ import { encodeUnitName } from '#shared/utils.ts';
 /** Production building of squads */
 export const SQUAD_BARRACKS = 'Squad Barrack';
 
+/** Hero equipment rarities (lowest to highest tier) */
+export const EQUIPMENT_RARITIES = ['common', 'epic', 'legendary'] as const;
+export type EquipmentRarity = (typeof EQUIPMENT_RARITIES)[number];
+
+/** Sort comparator for ordering equipment from lowest to highest rarity */
+export function compareEquipmentRarity(a: Pick<Equipment, 'rarity'>, b: Pick<Equipment, 'rarity'>) {
+	return EQUIPMENT_RARITIES.indexOf(a.rarity) - EQUIPMENT_RARITIES.indexOf(b.rarity);
+}
+
 export type TownHall = {
 	level: number;
 	/** Max barracks level at this town hall */
@@ -199,8 +208,7 @@ export type Equipment = {
 	name: string;
 	clashId: number;
 	order: number;
-	/** True for epic-tier equipment. */
-	epic: boolean;
+	rarity: EquipmentRarity;
 	levels: EquipmentLevel[];
 };
 

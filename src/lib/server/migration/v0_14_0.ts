@@ -283,4 +283,17 @@ export default function migration(runStep: MigrationFn) {
             }))
             .execute();
     });
+    // Equipment rarity replaces the epic flag, now that there's more than two tiers (legendary).
+    // Set by the game data sync - backfilled here so the data is correct before the sync runs.
+    runStep(93, `
+        ALTER TABLE equipment
+        ADD COLUMN rarity ENUM('common', 'epic', 'legendary') NOT NULL DEFAULT 'common' AFTER name
+    `);
+    runStep(94, `
+        UPDATE equipment SET rarity = 'epic' WHERE epic = 1
+    `);
+    runStep(95, `
+        ALTER TABLE equipment
+        DROP COLUMN epic
+    `);
 }

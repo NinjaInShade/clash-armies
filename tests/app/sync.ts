@@ -995,11 +995,11 @@ describe('Game data sync', function () {
 		}
 
 		it('Should add equipment', async function () {
-			const equipment = [
+			const equipment: GameDataEquipment[] = [
 				{
 					name: 'Barbarian Puppet',
 					hero: 'Barbarian King',
-					epic: false,
+					rarity: 'common',
 					clashId: 0,
 					levels: [
 						{
@@ -1015,7 +1015,7 @@ describe('Game data sync', function () {
 				{
 					name: 'Giant Arrow',
 					hero: 'Archer Queen',
-					epic: true,
+					rarity: 'epic',
 					clashId: 17,
 					levels: [
 						{
@@ -1025,6 +1025,22 @@ describe('Game data sync', function () {
 						{
 							level: 2,
 							blacksmithLevel: 10,
+						},
+					],
+				},
+				{
+					name: 'Blizzard Axe',
+					hero: 'Barbarian King',
+					rarity: 'legendary',
+					clashId: 63,
+					levels: [
+						{
+							level: 1,
+							blacksmithLevel: 1,
+						},
+						{
+							level: 2,
+							blacksmithLevel: 11,
 						},
 					],
 				},
@@ -1053,10 +1069,10 @@ describe('Game data sync', function () {
 			await syncGameData();
 
 			// Seed initial equipment
-			const eq = {
+			const eq: GameDataEquipment = {
 				name: 'Barbarian Puppet',
 				hero: 'Barbarian King',
-				epic: false,
+				rarity: 'common',
 				clashId: 0,
 				levels: [
 					{
@@ -1076,7 +1092,7 @@ describe('Game data sync', function () {
 
 			// Update equipment (base+levels) and verify both were updated
 			eq.clashId = 1;
-			eq.epic = true;
+			eq.rarity = 'legendary';
 			eq.levels[0].blacksmithLevel = 1;
 			eq.levels.push({ level: 3, blacksmithLevel: 10 });
 			await syncGameData();
@@ -1090,10 +1106,10 @@ describe('Game data sync', function () {
 			await syncGameData();
 
 			// Seed initial equipment
-			const eq = {
+			const eq: GameDataEquipment = {
 				name: 'Barbarian Puppet',
 				hero: 'Barbarian King',
-				epic: false,
+				rarity: 'common',
 				clashId: 0,
 				levels: [
 					{

@@ -303,7 +303,7 @@ export class GameData implements StaticGameData {
 			return {
 				hero: e.hero,
 				name: e.name,
-				epic: e.epic,
+				rarity: e.rarity,
 				clashId: e.clashId,
 				order: idx,
 			};
@@ -415,7 +415,7 @@ export class GameData implements StaticGameData {
 				'eq.name',
 				'eq.clashId',
 				'eq.order',
-				'eq.epic',
+				'eq.rarity',
 				helpers
 					.jsonAggObj<EquipmentLevel>(
 						{

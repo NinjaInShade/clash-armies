@@ -9,6 +9,7 @@ import { ArmyMetricsAPI } from '#server/api/ArmyMetricsAPI.ts';
 import type { Server } from '#server/api/Server.ts';
 import { helpers } from '#server/db.ts';
 import { logger, type Logger } from '#server/logger.ts';
+import type { EquipmentRarity } from '#shared/gameData.ts';
 import { getExtensions } from '#shared/guideEditor.ts';
 import { SIGNATURE_VERSION } from '#shared/shareCode.ts';
 import {
@@ -84,6 +85,8 @@ export type GetArmiesOptions = {
 	noSuperTroops?: true;
 	/** Only fetch armies which do *not* contain any epic equipment */
 	noEpicEquipment?: true;
+	/** Only fetch armies which do *not* contain any legendary equipment */
+	noLegendaryEquipment?: true;
 	/** Only fetch armies with (true) or without (false) any clan castle units */
 	hasClanCastle?: boolean;
 	/** Only fetch armies with (true) or without (false) any equipment */
@@ -137,6 +140,7 @@ const armyListQueryFieldSchemas = {
 	hasGuide: z.literal(true),
 	noSuperTroops: z.literal(true),
 	noEpicEquipment: z.literal(true),
+	noLegendaryEquipment: z.literal(true),
 	hasClanCastle: z.boolean(),
 	hasEquipment: z.boolean(),
 	hasPets: z.boolean(),
@@ -219,6 +223,7 @@ export class ArmyAPI {
 			hasGuide: parseField(schema.hasGuide, coerceBoolean(searchParams.get('hasGuide'))),
 			noSuperTroops: parseField(schema.noSuperTroops, coerceBoolean(searchParams.get('noSuperTroops'))),
 			noEpicEquipment: parseField(schema.noEpicEquipment, coerceBoolean(searchParams.get('noEpicEquipment'))),
+			noLegendaryEquipment: parseField(schema.noLegendaryEquipment, coerceBoolean(searchParams.get('noLegendaryEquipment'))),
 			hasClanCastle: parseField(schema.hasClanCastle, coerceBoolean(searchParams.get('hasClanCastle'))),
 			hasEquipment: parseField(schema.hasEquipment, coerceBoolean(searchParams.get('hasEquipment'))),
 			hasPets: parseField(schema.hasPets, coerceBoolean(searchParams.get('hasPets'))),
@@ -456,6 +461,7 @@ export class ArmyAPI {
 			signatures = [],
 			noSuperTroops,
 			noEpicEquipment,
+			noLegendaryEquipment,
 			hasClanCastle,
 			hasEquipment,
 			hasPets,
@@ -587,17 +593,24 @@ export class ArmyAPI {
 				return eb.not(hasSuperTroops);
 			});
 		}
+		const excludedRarities: EquipmentRarity[] = [];
 		if (noEpicEquipment) {
+			excludedRarities.push('epic');
+		}
+		if (noLegendaryEquipment) {
+			excludedRarities.push('legendary');
+		}
+		if (excludedRarities.length) {
 			query = query.where((eb) => {
-				const hasEpicEquipment = eb.exists(
+				const hasExcludedEquipment = eb.exists(
 					eb
 						.selectFrom('army_equipment as ae2')
 						.innerJoin('equipment as eq2', 'eq2.id', 'ae2.equipmentId')
 						.whereRef('ae2.armyId', '=', 'a.id')
-						.where('eq2.epic', '=', 1)
+						.where('eq2.rarity', 'in', excludedRarities)
 						.select('ae2.armyId')
 				);
-				return eb.not(hasEpicEquipment);
+				return eb.not(hasExcludedEquipment);
 			});
 		}
 		if (hasClanCastle !== undefined) {

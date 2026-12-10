@@ -166,11 +166,11 @@ export interface ArmyVotes {
 
 export interface Equipment {
   clashId: number;
-  epic: Generated<number>;
   hero: string;
   id: Generated<number>;
   name: string;
   order: Generated<number>;
+  rarity: Generated<"common" | "epic" | "legendary">;
 }
 
 export interface EquipmentLevels {

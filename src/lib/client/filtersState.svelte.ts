@@ -1,5 +1,5 @@
 import { mkParamStore } from '#client/params.svelte.ts';
-import type { Unit, Equipment, Pet } from '#shared/gameData.ts';
+import type { Unit, Equipment, EquipmentRarity, Pet } from '#shared/gameData.ts';
 import { ARMY_TAG_CODES, ARMY_TAGS_BY_CODE, type ArmyTag } from '#shared/utils.ts';
 import type { AppState } from '#types';
 
@@ -11,6 +11,7 @@ export type Filters = {
 	attackType?: string;
 	noSuperTroops?: true;
 	noEpicEquipment?: true;
+	noLegendaryEquipment?: true;
 	hasClanCastle?: boolean;
 	hasEquipment?: boolean;
 	hasPets?: boolean;
@@ -114,6 +115,7 @@ export function createFiltersState(app: AppState, pageParam = 'page') {
 	);
 	const noSuperTroops = mkParamStore('noSuperTroops', 'boolean', resetsPage);
 	const noEpicEquipment = mkParamStore('noEpicEquipment', 'boolean', resetsPage);
+	const noLegendaryEquipment = mkParamStore('noLegendaryEquipment', 'boolean', resetsPage);
 	const hasPets = mkParamStore('hasPets', 'boolean', resetsPage);
 	const tags = mkParamStore<ArmyTag[]>(
 		'tags',
@@ -131,6 +133,7 @@ export function createFiltersState(app: AppState, pageParam = 'page') {
 		attackType: attackType.value,
 		noSuperTroops: noSuperTroops.value ? true : undefined,
 		noEpicEquipment: noEpicEquipment.value ? true : undefined,
+		noLegendaryEquipment: noLegendaryEquipment.value ? true : undefined,
 		hasClanCastle: hasClanCastle.value,
 		hasEquipment: hasEquipment.value,
 		hasPets: hasPets.value,
@@ -190,15 +193,40 @@ export function createFiltersState(app: AppState, pageParam = 'page') {
 		noSuperTroops.value = value ? true : undefined;
 	}
 
-	async function setNoEpicEquipment(value?: boolean) {
+	/**
+	 * Clears any selected equipment of the given rarity, after confirming with the user.
+	 *
+	 * Returns false if the user declined (in which case nothing changes).
+	 */
+	async function clearEquipmentOfRarity(rarity: EquipmentRarity) {
+		const isOfRarity = (u: PickUnit) => {
+			return u.pickType === 'equipment' && u.rarity === rarity;
+		};
+
 		const currUnits = units.value ?? [];
-		const selectedEpicEquipment = currUnits.filter((u) => u.pickType === 'equipment' && u.epic).length > 0;
-		if (value === true && selectedEpicEquipment) {
-			const confirmed = await app.confirm('You are filtering by one or more epic equipment, this will clear those. Select anyway?');
-			if (!confirmed) return;
-			units.value = currUnits.filter((u) => u.pickType !== 'equipment' || !u.epic);
+		if (!currUnits.some(isOfRarity)) {
+			return true;
+		}
+		const confirmed = await app.confirm(`You are filtering by one or more ${rarity} equipment, this will clear those. Select anyway?`);
+		if (!confirmed) {
+			return false;
+		}
+		units.value = currUnits.filter((u) => !isOfRarity(u));
+		return true;
+	}
+
+	async function setNoEpicEquipment(value?: boolean) {
+		if (value === true && !(await clearEquipmentOfRarity('epic'))) {
+			return;
 		}
 		noEpicEquipment.value = value ? true : undefined;
+	}
+
+	async function setNoLegendaryEquipment(value?: boolean) {
+		if (value === true && !(await clearEquipmentOfRarity('legendary'))) {
+			return;
+		}
+		noLegendaryEquipment.value = value ? true : undefined;
 	}
 
 	async function setHasPets(value?: boolean) {
@@ -218,6 +246,7 @@ export function createFiltersState(app: AppState, pageParam = 'page') {
 		attackType.value = undefined;
 		noSuperTroops.value = undefined;
 		noEpicEquipment.value = undefined;
+		noLegendaryEquipment.value = undefined;
 		hasClanCastle.value = undefined;
 		hasEquipment.value = undefined;
 		hasPets.value = undefined;
@@ -239,6 +268,7 @@ export function createFiltersState(app: AppState, pageParam = 'page') {
 		setHasEquipment,
 		setNoSuperTroops,
 		setNoEpicEquipment,
+		setNoLegendaryEquipment,
 		setHasPets,
 		addUnit,
 		removeUnit,

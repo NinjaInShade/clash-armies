@@ -727,6 +727,39 @@ describe('Fetching', function () {
 		assertArmies(armies, [data2]);
 	});
 
+	it('Should filter out armies with legendary equipment', async function () {
+		const data1 = makeData({
+			name: 'with-legendary-equipment',
+			townHall: 16,
+			units: [{ home: 'armyCamp', unitId: UnitModel.requireTroopByName('Barbarian', gameData).id, amount: 10 }],
+			equipment: [{ equipmentId: EquipmentModel.requireByName('Blizzard Axe', gameData).id }],
+		});
+		const data2 = makeData({
+			name: 'with-epic-equipment',
+			townHall: 16,
+			units: [{ home: 'armyCamp', unitId: UnitModel.requireTroopByName('Barbarian', gameData).id, amount: 10 }],
+			equipment: [{ equipmentId: EquipmentModel.requireByName('Giant Gauntlet', gameData).id }],
+		});
+		const data3 = makeData({
+			name: 'with-common-equipment',
+			townHall: 16,
+			units: [{ home: 'armyCamp', unitId: UnitModel.requireTroopByName('Barbarian', gameData).id, amount: 10 }],
+			equipment: [{ equipmentId: EquipmentModel.requireByName('Barbarian Puppet', gameData).id }],
+		});
+		await server.army.saveArmy(req, data1);
+		await server.army.saveArmy(req, data2);
+		await server.army.saveArmy(req, data3);
+
+		const { armies: noLegendary } = await server.army.getArmies(req, { noLegendaryEquipment: true });
+		assertArmies(noLegendary, [data2, data3]);
+
+		const { armies: noEpic } = await server.army.getArmies(req, { noEpicEquipment: true });
+		assertArmies(noEpic, [data1, data3]);
+
+		const { armies: noEither } = await server.army.getArmies(req, { noEpicEquipment: true, noLegendaryEquipment: true });
+		assertArmies(noEither, [data3]);
+	});
+
 	it('Should filter armies with/without clan castle', async function () {
 		const data1 = makeData({
 			name: 'with-cc',
@@ -1855,6 +1888,8 @@ describe('Army list query parsing', function () {
 		// These only ever narrow, so only "true" means anything
 		assert.equal(parse('noSuperTroops=true').noSuperTroops, true);
 		assert.strictEqual(parse('noSuperTroops=false').noSuperTroops, undefined);
+		assert.equal(parse('noLegendaryEquipment=true').noLegendaryEquipment, true);
+		assert.strictEqual(parse('noLegendaryEquipment=false').noLegendaryEquipment, undefined);
 	});
 
 	it('Should ignore out-of-range or non-numeric town halls', function () {

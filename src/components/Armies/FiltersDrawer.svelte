@@ -9,6 +9,7 @@
 	import PetDisplay from '#components/PetDisplay.svelte';
 	import RadioButton, { type RadioOption } from '#components/RadioButton.svelte';
 	import UnitDisplay from '#components/UnitDisplay.svelte';
+	import { compareEquipmentRarity } from '#shared/gameData.ts';
 	import { ARMY_TAGS, MAX_FILTER_UNITS, MAX_FILTER_EQUIPMENTS, MAX_FILTER_PETS } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 
@@ -66,8 +67,8 @@
 			.toSorted((a, b) => {
 				const heroIndexA = index.heroes.names.indexOf(a.hero);
 				const heroIndexB = index.heroes.names.indexOf(b.hero);
-				if (+a.epic !== +b.epic) {
-					return +a.epic - +b.epic;
+				if (a.rarity !== b.rarity) {
+					return compareEquipmentRarity(a, b);
 				}
 				if (heroIndexA !== heroIndexB) {
 					return heroIndexA - heroIndexB;
@@ -107,7 +108,8 @@
 		const alreadySelected = selectedUnits.find((u) => u.name === unit.name && u.pickType === unit.pickType) !== undefined;
 		const disableSuperTroop = filterValues.noSuperTroops && unit.pickType === 'unit' && unit.isSuper;
 		const disableEquipment = filterValues.hasEquipment === false && unit.pickType === 'equipment';
-		const disableEpicEquipment = filterValues.noEpicEquipment && unit.pickType === 'equipment' && unit.epic;
+		const disableEpicEquipment = filterValues.noEpicEquipment && unit.pickType === 'equipment' && unit.rarity === 'epic';
+		const disableLegendaryEquipment = filterValues.noLegendaryEquipment && unit.pickType === 'equipment' && unit.rarity === 'legendary';
 		const disablePet = filterValues.hasPets === false && unit.pickType === 'pet';
 		const maxForPickType = MAX_FOR_PICK_TYPE[unit.pickType];
 		const disableMaxReached = !alreadySelected && selectedUnits.filter((u) => u.pickType === unit.pickType).length >= maxForPickType;
@@ -120,13 +122,15 @@
 			title = 'No equipment filter is applied';
 		} else if (disableEpicEquipment) {
 			title = 'No epic equipment filter is applied';
+		} else if (disableLegendaryEquipment) {
+			title = 'No legendary equipment filter is applied';
 		} else if (disablePet) {
 			title = 'No pets filter is applied';
 		} else if (disableMaxReached) {
 			title = `You can only select up to ${maxForPickType} at once`;
 		}
 		return {
-			disabled: disableSuperTroop || disableEquipment || disableEpicEquipment || disablePet || disableMaxReached,
+			disabled: disableSuperTroop || disableEquipment || disableEpicEquipment || disableLegendaryEquipment || disablePet || disableMaxReached,
 			alreadySelected,
 			title,
 		};
@@ -245,6 +249,11 @@
 				<!-- TODO: support yes/no -->
 				<span class="label">Epic Equipment</span>
 				<Checkbox value={filters.value.noEpicEquipment === true} label="No" onChange={filters.setNoEpicEquipment} />
+			</div>
+			<div class="inner-fieldset">
+				<!-- TODO: support yes/no -->
+				<span class="label">Legendary Equipment</span>
+				<Checkbox value={filters.value.noLegendaryEquipment === true} label="No" onChange={filters.setNoLegendaryEquipment} />
 			</div>
 			<div class="inner-fieldset">
 				<span class="label">Clan Castle</span>

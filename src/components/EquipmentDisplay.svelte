@@ -16,12 +16,12 @@
 	const { name, amount, level, title }: Props = $props();
 	const app = getContext<AppState>('app');
 	const appEq = $derived(app.gameData.index.equipment.byName(name));
-	const epic = $derived(appEq?.epic ?? false);
+	const rarity = $derived(appEq?.rarity ?? 'common');
 	const levels = $derived(appEq?.levels ?? []);
 	const isMaxLevel = $derived(level === Math.max(...levels.map((x) => x.level)));
 </script>
 
-<div class="display" class:epic title={title ?? name}>
+<div class="display {rarity}" title={title ?? name}>
 	{#if amount}
 		<b class="amount">x{amount}</b>
 	{/if}
@@ -48,6 +48,10 @@
 	.display.epic {
 		background: rgb(146, 40, 202);
 		background: linear-gradient(315deg, rgba(146, 40, 202, 1) 0%, rgba(187, 65, 245, 1) 100%);
+	}
+	.display.legendary {
+		background: rgb(246, 148, 33);
+		background: linear-gradient(315deg, rgba(246, 148, 33, 1) 0%, rgba(254, 219, 85, 1) 100%);
 	}
 
 	.amount {
