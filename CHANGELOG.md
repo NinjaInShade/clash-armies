@@ -1,3 +1,7 @@
+## [0.14.1] - 2026-12-10
+
+- Add new legendary Blizzard Axe equipment
+
 ## [0.14.1] - 2026-12-08
 
 - Add new blacksmith level
