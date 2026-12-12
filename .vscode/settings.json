@@ -22,6 +22,9 @@
 	],
 	"editor.formatOnSave": true,
 	"editor.defaultFormatter": "oxc.oxc-vscode",
+	"[svelte]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
 	"oxc.enable.oxfmt": true,
-	"oxc.enable.oxlint": false
+	"oxc.enable.oxlint": false,
 }
