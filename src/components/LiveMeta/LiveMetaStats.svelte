@@ -2,7 +2,7 @@
 	import InfoTip from '#components/InfoTooltip.svelte';
 	import Sparkline from '#components/Sparkline.svelte';
 	import type { LiveMetaArmyStats } from '#models/Army.svelte.ts';
-	import { formatNumber, formatPercent, formatTimespan } from '#shared/format.ts';
+	import { formatNumber, formatPercent, formatShare, formatTimespan } from '#shared/format.ts';
 	import { SECOND } from '#shared/utils.ts';
 	import ThreeStarRate from './ThreeStarRate.svelte';
 
@@ -15,11 +15,6 @@
 
 	const againstHigher = $derived(stats.battles - stats.sameTownHall.battles);
 	const showSameTownHall = $derived(againstHigher > 0 && stats.sameTownHall.battles >= stats.minStatBattles);
-
-	function formatShare(share: number) {
-		const percent = share * 100;
-		return `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
-	}
 </script>
 
 <div class="live-meta-stats">
@@ -111,6 +106,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/BattleStats.svelte`), so consider updating them too */
 	.live-meta-stats {
 		--divider: 1px dashed var(--grey-500);
 
@@ -123,7 +119,7 @@
 			grid-template-columns: minmax(0, 1fr);
 		}
 
-		@media(max-width: 550px) {
+		@media (max-width: 550px) {
 			margin-top: 8px;
 		}
 	}

@@ -45,6 +45,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/UnitDisplay.svelte`), so consider updating them too */
 	.unit-display {
 		position: relative;
 		display: flex;

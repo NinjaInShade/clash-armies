@@ -1,9 +1,7 @@
-import type { Component } from 'svelte';
 import { ArmyModel } from '#models/Army.svelte.ts';
 import { EquipmentModel } from '#models/Equipment.svelte.ts';
 import { PetModel } from '#models/Pet.svelte.ts';
 import { UnitModel } from '#models/Unit.svelte.ts';
-import { formatCount } from '#shared/format.ts';
 import { COPY_LINK_CLICK_METRIC, OPEN_LINK_CLICK_METRIC } from '#shared/utils.ts';
 import type { AppState } from '#types';
 
@@ -153,37 +151,6 @@ export function openInGame(army: ArmyModel, app: AppState) {
 	app.http.post('/api/armies/metrics', { metric: OPEN_LINK_CLICK_METRIC, armyId: army.id }).catch(() => {});
 	const link = generateLink(army);
 	openLink(link);
-}
-
-export function getTags(army: ArmyModel) {
-	const armyStats = army.getStats();
-	const tags: { label: string; icon?: Component; colour?: 'orange' | 'purple' }[] = [];
-	if (army.source === 'api') {
-		tags.push({ label: `TH${army.townHall}`, colour: 'orange' });
-		if (!army.listingStats) {
-			// Not from a listing (e.g. saved armies on a user's page, or a retired army)
-			tags.push({ label: 'Live meta', colour: 'orange' });
-			return tags;
-		}
-		const { rank, battles, threeStarRate, townHallThreeStarRate, avgDestruction, mostUsed } = army.listingStats;
-		tags.push({ label: `#${rank}`, colour: 'orange' });
-		if (mostUsed) {
-			tags.push({ label: 'Most used', colour: 'orange' });
-		}
-		tags.push({ label: `3★ ${Math.round(threeStarRate * 100)}% (avg ${Math.round(townHallThreeStarRate * 100)}%)`, colour: 'orange' });
-		tags.push({ label: `${Math.round(avgDestruction)}% destruction`, colour: 'orange' });
-		tags.push({ label: formatCount(battles, 'battle'), colour: 'orange' });
-	} else {
-		tags.push({ label: `TH${army.townHall}` });
-		tags.push({ label: armyStats.type });
-		if (armyStats.hasGuide) {
-			tags.push({ label: 'Guide' });
-		}
-		for (const tag of army.tags) {
-			tags.push({ label: tag });
-		}
-	}
-	return tags;
 }
 
 export function getCopyBtnTitle(army: ArmyModel) {

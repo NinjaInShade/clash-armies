@@ -21,8 +21,15 @@ export const handle: Handle = async ({ event: req, resolve }) => {
 
 	initRequest(req, server);
 
-	await authMiddleware(req);
-	await server.army.metrics.requestMiddleware(req);
+	if (req.url.pathname.startsWith('/og/')) {
+		// OG images (i.e. social preview) are the same for everyone, and cached publicly, so they skip auth and the visitor cookie.
+		// A `Set-Cookie` on them would stop caches storing them, and crawlers would get a new visitor each time.
+		req.locals.user = null;
+		req.locals.session = null;
+	} else {
+		await authMiddleware(req);
+		await server.army.metrics.requestMiddleware(req);
+	}
 
 	return resolveRequest(req, resolve);
 };

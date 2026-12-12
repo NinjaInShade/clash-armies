@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { ArmyModel } from '#models/Army.svelte.ts';
-	import { sortUnits } from '#shared/gameData.ts';
+	import { sortCampUnits } from '#shared/gameData.ts';
 	import { HOLD_REMOVE_SPEED } from '#shared/utils.ts';
 	import type { UnitHome } from '#types';
 	import UnitDisplay from './UnitDisplay.svelte';
@@ -15,10 +15,7 @@
 	const { model, housedIn, unitsRemovable = false, extraUnits, ...rest }: Props = $props();
 
 	const selectedUnits = $derived(housedIn === 'armyCamp' ? model.units : model.ccUnits);
-	const _troopUnits = $derived(selectedUnits.filter((unit) => unit.info.type === 'Troop'));
-	const troopUnits = $derived(sortUnits(_troopUnits, (x) => x.info));
-	const siegeUnits = $derived(selectedUnits.filter((unit) => unit.info.type === 'Siege'));
-	const spellUnits = $derived(selectedUnits.filter((unit) => unit.info.type === 'Spell'));
+	const units = $derived(sortCampUnits(selectedUnits, (x) => x.info));
 
 	let holdInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -67,7 +64,7 @@
 	{#if extraUnits}
 		{@render extraUnits()}
 	{/if}
-	{#each [...troopUnits, ...spellUnits, ...siegeUnits] as unit (unit.unitId)}
+	{#each units as unit (unit.unitId)}
 		<li>
 			<button
 				type="button"

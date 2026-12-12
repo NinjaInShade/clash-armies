@@ -13,7 +13,7 @@
 		paginated?: boolean;
 		/**
 		 * Title for link previews (Open Graph).
-		 * 
+		 *
 		 * @default title, without the prefix
 		 */
 		ogTitle?: string;
@@ -23,7 +23,14 @@
 		 * @default description
 		 */
 		ogDescription?: string;
-	const { title, description, canonical, paginated = false, ogTitle, ogDescription }: Props = $props();
+		/**
+		 * Path of the page's link preview image.
+		 *
+		 * @default the site's default image (see `OgImageAPI.defaultImagePath`)
+		 */
+		ogImage?: string | null;
+	};
+	const { title, description, canonical, paginated = false, ogTitle, ogDescription, ogImage }: Props = $props();
 
 	const SITE_ORIGIN = 'https://clasharmies.com';
 
@@ -40,10 +47,29 @@
 	const previewURL = $derived(canonicalURL ?? absoluteURL(page.url.pathname));
 	const previewTitle = $derived(ogTitle ?? title);
 	const previewDescription = $derived(ogDescription ?? description);
+	// From the request's origin (unlike the canonical URL), so previews also work in dev and staging
+	const previewImage = $derived(new URL(ogImage ?? page.data.defaultOgImage ?? '/og/default.jpg', page.url.origin).href);
+
 	function absoluteURL(path: string) {
 		return path === '/' ? SITE_ORIGIN : `${SITE_ORIGIN}${path}`;
 	}
+
+	/**
+	 * DEV: handy shortcut for easily and quickly testing a page's OG image (Alt+Shift+O). Opens the preview in a new tab.
+	 */
+	function onKeyDown(ev: KeyboardEvent) {
+		if (!ev.altKey || !ev.shiftKey || ev.key !== 'O') {
+			return;
+		}
+		ev.preventDefault();
+
+		const url = new URL(previewImage);
+		url.searchParams.set('t', `${Date.now()}`); // Cache bust
+		window.open(url, '_blank', 'noopener');
+	}
 </script>
+
+<svelte:window onkeydown={onKeyDown} />
 
 <svelte:head>
 	{#if title}
@@ -62,4 +88,8 @@
 	{#if previewDescription}
 		<meta property="og:description" content={previewDescription} />
 	{/if}
+	<meta property="og:image" content={previewImage} />
+	<meta property="og:image:type" content="image/jpeg" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
 </svelte:head>

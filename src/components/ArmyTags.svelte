@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { getTags } from '#client/army.ts';
 	import type { ArmyModel } from '#models/Army.svelte.ts';
+	import { getTags } from '#shared/army.ts';
 
 	type Props = {
 		model: ArmyModel;
@@ -26,6 +26,7 @@
 {/if}
 
 <style>
+	/* NOTE: OG images have their own copy of the tags' styles (see `#server/og/components/ArmyImage.svelte`), so consider updating them too */
 	.tags {
 		display: flex;
 		flex-flow: row wrap;

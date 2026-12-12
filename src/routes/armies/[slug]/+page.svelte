@@ -45,7 +45,7 @@
 	}
 </script>
 
-<PageMeta {title} description={metaDescription} canonical="/armies/{page.params.slug}" {ogTitle} {ogDescription} />
+<PageMeta {title} description={metaDescription} canonical="/armies/{page.params.slug}" {ogTitle} {ogDescription} ogImage={data.ogImage} />
 
 <section class="army">
 	<div class="container">

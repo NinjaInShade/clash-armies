@@ -41,6 +41,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/HeroGroup.svelte`), so consider updating them too */
 	.selected-placeholder {
 		background-color: #2f2f2f;
 		border: 1px dashed var(--grey-500);

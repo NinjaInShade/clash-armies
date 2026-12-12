@@ -33,6 +33,7 @@
 	},
 	"dependencies": {
 		"@floating-ui/dom": "^1.8.0",
+		"@takumi-rs/core": "2.22.1",
 		"@tiptap/core": "^3.35.1",
 		"@tiptap/extension-bold": "^3.35.1",
 		"@tiptap/extension-document": "^3.35.1",

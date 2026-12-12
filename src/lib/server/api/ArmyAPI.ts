@@ -976,6 +976,7 @@ export class ArmyAPI {
 		}
 
 		await this.server.db.deleteFrom('armies').where('id', '=', armyId).execute();
+		this.server.ogImage.forgetArmy(armyId);
 	}
 
 	public async saveComment(req: RequestEvent, data: unknown) {

@@ -17,6 +17,7 @@
 	description="Browse Town Hall {townHall} armies winning the most ranked battles right now. Real TH{townHall} armies from real top-player battles, updated every hour."
 	canonical="/meta/town-hall-{townHall}"
 	paginated
+	ogImage={data.ogImage}
 />
 
 <section class="armies">

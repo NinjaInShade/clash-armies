@@ -1,0 +1,53 @@
+/*
+ * Base styles of every OG image (see `render.ts`).
+ *
+ * Mostly based on `src/lib/assets/css/base.css`. CSS is eventually rendered by Takumi, which
+ * doesn't support everything, and regardless it is more efficient to pass minimal styles.
+ */
+
+:root {
+	--primary-400: hsl(33, 78%, 57%);
+	--grey-100: hsl(0, 0%, 94%);
+	--grey-300: hsl(0, 0%, 77%);
+	--grey-400: hsl(0, 0%, 58%);
+	--grey-500: hsl(0, 0%, 36%);
+	--grey-600: hsl(0, 0%, 20%);
+	--grey-700: hsl(0, 0%, 18%);
+	--grey-800: hsl(0, 0%, 16%);
+	--upvote: hsl(123, 69%, 60%);
+	--downvote: hsl(0, 100%, 70%);
+
+	/**
+	 * In proportion to the text size, as otherwise it overwhelms smaller text and makes it look really harsh.
+	 *
+	 * TODO: this is more prominent with these OG images when we have many different hardcoded sizes of things, but I think same treatment should be given to main site clash text
+	 */
+	--txt-stroke-dark: clamp(0.5px, 0.0175em, 1.5px) hsla(0, 0%, 10%, 1);
+	--txt-shadow-dark: clamp(0.75px, 0.023em, 2px) clamp(0.75px, 0.023em, 2px) 0px hsla(0, 0%, 10%, 1);
+
+	font-family: Poppins;
+	font-weight: 500;
+	color: var(--grey-100);
+}
+
+* {
+	box-sizing: border-box;
+}
+
+img {
+	display: block;
+	flex-shrink: 0;
+}
+
+.clash {
+	font-family: Clash;
+	font-weight: 700;
+	-webkit-text-stroke: var(--txt-stroke-dark);
+	text-shadow: var(--txt-shadow-dark);
+}
+
+.panel {
+	background-color: var(--grey-700);
+	border: 2px dashed var(--grey-500);
+	border-radius: 14px;
+}

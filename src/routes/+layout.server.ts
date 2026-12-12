@@ -23,5 +23,6 @@ export const load: LayoutServerLoad = async (req) => {
 		user,
 		userNotifications,
 		announcement: server.announcement.getForVisitor(req),
+		defaultOgImage: server.ogImage.defaultImagePath(),
 	};
 };

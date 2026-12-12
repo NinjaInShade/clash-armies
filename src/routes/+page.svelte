@@ -181,6 +181,7 @@
 		--divider: 1px dashed var(--grey-500);
 
 		padding: 0 var(--side-padding);
+		/* NOTE: OG images have their own copy of this background (see `#server/og/components/LavaBackground.svelte`), so consider updating them too */
 		background:
 			linear-gradient(90deg, var(--grey-600) 30%, hsl(0 0% var(--fade-l) / 0.85) 60%, hsl(0 0% var(--fade-l) / 0.6)),
 			linear-gradient(0deg, var(--grey-600) 0%, transparent 40%),

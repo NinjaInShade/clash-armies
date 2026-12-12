@@ -11,5 +11,5 @@ export const load: PageServerLoad = async (req) => {
 	}
 	const query = server.army.parseArmyListQuery(req.url.searchParams);
 	const { armies, total } = await server.liveMeta.getListing(req, { ...query, townHall, limit: ARMIES_PAGE_SIZE });
-	return { armies, total };
+	return { armies, total, ogImage: server.ogImage.townHallImagePath(townHall) };
 };

@@ -45,6 +45,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/Stars.svelte`), so consider updating them too */
 	.three-star-rate {
 		--_star-size: var(--star-size, 16px);
 		--_value-size: var(--value-size, 22px);

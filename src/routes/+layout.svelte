@@ -115,6 +115,9 @@
 </script>
 
 <svelte:head>
+	<meta property="og:site_name" content="ClashArmies" />
+	<meta property="og:type" content="website" />
+	<meta name="twitter:card" content="summary_large_image" />
 	{#if !appState.user}
 		<script async crossorigin="anonymous" bind:this={adScriptTag}></script>
 	{/if}

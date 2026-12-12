@@ -151,6 +151,7 @@ svg {
 	border-radius: 4px;
 }
 
+/* NOTE: OG images have their own copy of the variables they use (see `#server/og/base.css`), so consider updating them too */
 :root {
 	font-size: 16px;
 

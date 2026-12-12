@@ -6,6 +6,7 @@ import { ClashAdminAPI } from '#server/api/ClashAdminAPI.ts';
 import { LiveMetaAdminAPI } from '#server/api/LiveMetaAdminAPI.ts';
 import { LiveMetaAPI } from '#server/api/LiveMetaAPI.ts';
 import { NotificationAPI } from '#server/api/NotificationAPI.ts';
+import { OgImageAPI } from '#server/api/OgImageAPI.ts';
 import { SitemapAPI } from '#server/api/SitemapAPI.ts';
 import { UserAPI } from '#server/api/UserAPI.ts';
 import { VideoGuidesAPI } from '#server/api/VideoGuidesAPI.ts';
@@ -63,6 +64,8 @@ export class Server {
 	public youtubeAPI: YouTubeAPI;
 	public videoGuides: VideoGuidesAPI;
 
+	public ogImage: OgImageAPI;
+
 	/**
 	 * The ID of the system user, set on startup.
 	 *
@@ -97,6 +100,8 @@ export class Server {
 
 		this.youtubeAPI = new YouTubeAPI(this.settings.youtube);
 		this.videoGuides = new VideoGuidesAPI(this);
+
+		this.ogImage = new OgImageAPI(this);
 
 		this.hourlyTaskJob = new CronJob('0 0 * * * *', async () => {
 			return this.hourlyTask();

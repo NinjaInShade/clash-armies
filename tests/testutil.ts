@@ -170,6 +170,53 @@ export function byRoute(routes: Record<string, unknown>, toKey = (url: string) =
 }
 
 /**
+ * A (pseudo) random number generator which is repeatable from its seed. Uses the "mulberry32" generator.
+ *
+ * NOTE: great for fuzz tests and the like, but should not be used for any security related functions.
+ */
+export class SeededRandom {
+	private state: number;
+
+	constructor(seed: number) {
+		this.state = seed >>> 0;
+	}
+
+	/** From 0 up to (but not including) 1, like `Math.random` */
+	public next() {
+		this.state = (this.state + 0x6d2b79f5) >>> 0;
+		let t = this.state;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	}
+
+	/** A whole number from `min` to `max` (inclusive) */
+	public between(min: number, max: number) {
+		return min + Math.floor(this.next() * (max - min + 1));
+	}
+
+	/** Whether something this likely (0 to 1) happens */
+	public chance(probability: number) {
+		return this.next() < probability;
+	}
+
+	public pick<T>(items: readonly T[]): T {
+		return items[Math.floor(this.next() * items.length)];
+	}
+
+	/** Up to `max` of `items` (maybe none), in a random order */
+	public some<T>(items: readonly T[], max: number): T[] {
+		// Fisher-Yates shuffle (https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle)
+		const shuffled = [...items];
+		for (let idx = shuffled.length - 1; idx > 0; idx--) {
+			const swap = this.between(0, idx);
+			[shuffled[idx], shuffled[swap]] = [shuffled[swap], shuffled[idx]];
+		}
+		return shuffled.slice(0, this.between(0, Math.min(max, items.length)));
+	}
+}
+
+/**
  * Never responds, only rejecting once the request is aborted.
  */
 export function hangUntilAborted(init?: RequestInit): Promise<never> {

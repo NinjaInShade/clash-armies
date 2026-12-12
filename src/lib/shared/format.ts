@@ -37,6 +37,14 @@ export function formatPercent(count: number, total: number) {
 }
 
 /**
+ * A 0-1 share as a percentage, e.g. "5.2%", "12%"
+ */
+export function formatShare(share: number) {
+	const percent = share * 100;
+	return `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+}
+
+/**
  * e.g. "1.5 GB"
  */
 export function formatBytes(bytes: number) {

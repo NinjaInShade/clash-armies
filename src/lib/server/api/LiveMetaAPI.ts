@@ -218,6 +218,8 @@ export class LiveMetaAPI {
 	public config: LiveMetaConfig;
 	/** The last listing run, null until one has finished */
 	public lastRun: ListingRun | null = null;
+	/** When listings were last updated, i.e. the last listing run */
+	public listedAt: Date | null = null;
 	/** See {@link LiveMetaSummary} (refreshed on startup and after each run) */
 	public summary: LiveMetaSummary = {
 		townHalls: [],
@@ -246,6 +248,11 @@ export class LiveMetaAPI {
 	}
 
 	public async init() {
+		const scored = await this.server.db
+			.selectFrom('api_archetype_scores')
+			.select((eb) => eb.fn.max('scoredAt').as('scoredAt'))
+			.executeTakeFirst();
+		this.listedAt = scored?.scoredAt ?? null;
 		await this.refreshSummary();
 	}
 
@@ -923,6 +930,7 @@ export class LiveMetaAPI {
 		const t1 = performance.now();
 		run.durationMs = t1 - t0;
 		this.lastRun = run;
+		this.listedAt = now;
 
 		const changes = [`${run.listed.length} listed`, `${run.retired.length} retired`, `${run.refreshed.length} refreshed`];
 		const skipped = run.skippedTownHalls.length ? `, skipped TH${run.skippedTownHalls.join(', TH')} (collection outage?)` : '';

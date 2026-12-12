@@ -79,6 +79,18 @@ export function sortUnits<T>(items: T[], getUnit: (item: T) => Unit): T[] {
 }
 
 /**
+ * Sorts units into how an army's camp (or clan castle) shows them on the UI.
+ *
+ * Order within each group is maintained.
+ */
+export function sortCampUnits<T>(items: T[], getUnit: (item: T) => Unit): T[] {
+	const ofType = (type: UnitType) => {
+		return items.filter((item) => getUnit(item).type === type);
+	};
+	return [...sortUnits(ofType('Troop'), getUnit), ...ofType('Spell'), ...ofType('Siege')];
+}
+
+/**
  * Housing space a unit takes at the level given.
  *
  * A level that doesn't override housing space inherits it from the closest lower level that does, falling back

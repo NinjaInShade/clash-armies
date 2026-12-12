@@ -27,6 +27,7 @@
 {/each}
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/ArmyPanel.svelte`), so consider updating them too */
 	.clan-castle {
 		display: flex;
 		align-items: center;

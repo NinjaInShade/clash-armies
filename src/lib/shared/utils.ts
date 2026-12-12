@@ -50,6 +50,9 @@ export const DAY = HOUR * 24;
 export const WEEK = DAY * 7;
 export const YEAR = DAY * 365;
 
+export const KiB = 1024;
+export const MiB = KiB * 1024;
+
 /**
  * Formats a duration for display, in its largest whole unit (rounded up).
  *

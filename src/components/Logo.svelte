@@ -24,6 +24,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of the logo's styles (see `#server/og/components/Frame.svelte`, `#server/og/components/SiteImage.svelte`), so consider updating them too */
 	.logo-container {
 		display: flex;
 		align-items: center;

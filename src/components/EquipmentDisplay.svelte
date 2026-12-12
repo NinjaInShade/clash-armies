@@ -32,6 +32,7 @@
 </div>
 
 <style>
+	/* NOTE: OG images have their own copy of these styles (see `#server/og/components/HeroGroup.svelte`), so consider updating them too */
 	.display {
 		position: relative;
 		display: flex;
