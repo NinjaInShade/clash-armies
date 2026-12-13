@@ -1,3 +1,8 @@
+## [0.14.2] - 2026-12-13
+
+- Add OpenGraph support (social media link sharing)
+- Update Node version
+
 ## [0.14.1] - 2026-12-10
 
 - Add new legendary Blizzard Axe equipment
