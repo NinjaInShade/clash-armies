@@ -8,7 +8,7 @@
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
-	const pageMeta = ARMY_PAGES.meta.browse;
+	const armyPage = ARMY_PAGES.meta.browse;
 
 	const SECTIONS: { title: string; segment: UnitPageSegment }[] = [
 		{ title: 'Heroes', segment: 'heroes' },
@@ -37,7 +37,7 @@
 
 <section class="browse">
 	<div class="container">
-		<Banner {...pageMeta.bannerOptions} />
+		<Banner {...armyPage.bannerOptions} />
 		{#if isEmpty}
 			<NotEnoughData description="Still collecting top player battles! The best armies will start showing up soon. Check back later!" />
 		{:else}

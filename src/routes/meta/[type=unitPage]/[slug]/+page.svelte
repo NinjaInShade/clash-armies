@@ -8,7 +8,7 @@
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
-	const pageMeta = $derived(ARMY_PAGES.meta[data.type](data.name));
+	const armyPage = $derived(ARMY_PAGES.meta[data.type](data.name));
 </script>
 
 <PageMeta
@@ -16,11 +16,13 @@
 	description="Browse {data.name} armies winning the most ranked battles right now, for every town hall. Real armies from real top-player battles, updated every hour."
 	canonical="/meta/{page.params.type}/{page.params.slug}"
 	paginated
+	ogTitle={data.pageMeta?.ogTitle}
+	ogDescription={data.pageMeta?.ogDescription}
 />
 
 <section class="armies">
 	<div class="container">
-		<ArmyList data={data.armies} total={data.total} bannerOptions={pageMeta.bannerOptions} allowSearch allowFilters={{ showTagsFilter: false }}>
+		<ArmyList data={data.armies} total={data.total} bannerOptions={armyPage.bannerOptions} allowSearch allowFilters={{ showTagsFilter: false }}>
 			{#snippet emptyState()}
 				<NotEnoughData description="Still collecting top player battles! The best {data.name} armies will start showing up soon. Check back later!" />
 			{/snippet}

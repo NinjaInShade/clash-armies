@@ -7,7 +7,7 @@
 	import { MIN_RANKED_TOWN_HALL } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 
-	const pageMeta = ARMY_PAGES.meta.townHalls;
+	const armyPage = ARMY_PAGES.meta.townHalls;
 
 	const app = getContext<AppState>('app');
 
@@ -27,7 +27,7 @@
 
 <section class="town-halls">
 	<div class="container">
-		<Banner {...pageMeta.bannerOptions} />
+		<Banner {...armyPage.bannerOptions} />
 		<div class="links">
 			<LinkGrid {links} --mobile-col-width="175px" />
 		</div>

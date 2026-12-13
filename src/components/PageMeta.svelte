@@ -1,28 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import type { PageMetaText } from '#shared/pageMeta.ts';
 	import { paginatedCanonical } from '#shared/utils.ts';
 
-	type Props = {
-		/** The page's title (NOTE: a "ClashArmies • " prefix is added automatically) */
-		title?: string;
-		/** The meta description */
-		description?: string;
+	type Props = PageMetaText & {
 		/** Path of the page's canonical URL, e.g. "/armies"*/
 		canonical?: string;
 		/** Whether `canonical` is a paginated list, see {@link paginatedCanonical} */
 		paginated?: boolean;
-		/**
-		 * Title for link previews (Open Graph).
-		 *
-		 * @default title, without the prefix
-		 */
-		ogTitle?: string;
-		/**
-		 * Description for link previews (Open Graph).
-		 *
-		 * @default description
-		 */
-		ogDescription?: string;
 		/**
 		 * Path of the page's link preview image.
 		 *

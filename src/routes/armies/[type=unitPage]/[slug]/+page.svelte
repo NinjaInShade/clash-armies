@@ -18,7 +18,7 @@
 
 	const { data }: { data: PageData } = $props();
 
-	const pageMeta = $derived(ARMY_PAGES.community[data.type](data.name));
+	const armyPage = $derived(ARMY_PAGES.community[data.type](data.name));
 
 	const head = $derived.by(() => {
 		const { name, type } = data;
@@ -39,7 +39,7 @@
 
 <section class="armies">
 	<div class="container">
-		<ArmyList data={data.armies} total={data.total} bannerOptions={pageMeta.bannerOptions} allowSearch allowFilters />
+		<ArmyList data={data.armies} total={data.total} bannerOptions={armyPage.bannerOptions} allowSearch allowFilters />
 	</div>
 </section>
 

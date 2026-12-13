@@ -15,6 +15,7 @@
 	import { ArmyModel } from '#models/Army.svelte.ts';
 	import { formatNumber } from '#shared/format.ts';
 	import { formatCompactNumber } from '#shared/format.ts';
+	import { sitePageMeta } from '#shared/pageMeta.ts';
 	import { MIN_RANKED_TOWN_HALL } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 	import type { PageData } from './$types';
@@ -43,12 +44,15 @@
 		{ img: ImgRankLegend, value: data.stats.listedArmies, label: 'armies ranked' },
 		{ img: ImgLeafBadge, value: data.stats.communityArmies, label: 'community armies' },
 	]);
+	const pageMeta = $derived(sitePageMeta(data.stats.battlesThisWeek, data.stats.trackedPlayers));
 </script>
 
 <PageMeta
 	title="Best Clash of Clans Armies & Strategies"
 	description="Discover the best Clash of Clans armies - ranked every hour from real top player battles. Find top armies for CWL, current meta strategies, rising comps, and more, to dominate every attack."
 	canonical="/"
+	ogTitle={pageMeta?.ogTitle}
+	ogDescription={pageMeta?.ogDescription}
 />
 
 <header class="home-hero">

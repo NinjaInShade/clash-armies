@@ -7,7 +7,7 @@
 	import type { AppState } from '#types';
 
 	const app = getContext<AppState>('app');
-	const pageMeta = ARMY_PAGES.community.townHalls;
+	const armyPage = ARMY_PAGES.community.townHalls;
 
 	const links = $derived(app.gameData.townHalls.toReversed().map((th) => ARMY_PAGES.community.townHall(th.level).navOptions));
 </script>
@@ -20,7 +20,7 @@
 
 <section class="town-halls">
 	<div class="container">
-		<Banner {...pageMeta.bannerOptions} />
+		<Banner {...armyPage.bannerOptions} />
 		<div class="links">
 			<LinkGrid {links} --mobile-col-width="175px" />
 		</div>

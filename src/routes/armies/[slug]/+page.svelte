@@ -4,6 +4,7 @@
 	import PageMeta from '#components/PageMeta.svelte';
 	import ViewArmy from '#components/ViewArmy.svelte';
 	import { ArmyModel } from '#models/Army.svelte.ts';
+	import { communityArmyPageMeta, liveMetaArmyPageMeta } from '#shared/pageMeta.ts';
 	import { PAGE_VIEW_METRIC } from '#shared/utils.ts';
 	import type { AppState } from '#types';
 	import type { PageData } from './$types';
@@ -19,33 +20,20 @@
 	const stats = $derived(model.getStats());
 
 	const title = $derived(`${model.name} • TH${model.townHall} ${stats.type} army attack strategy`);
-	const metaDescription = $derived.by(getMetaDescription);
-	const ogTitle = $derived(`${model.name}: A powerful Clash of Clans TH${model.townHall} ${stats.type} attack army`);
-	const ogDescription = $derived(metaDescription);
+	const pageMeta = $derived.by(() => {
+		if (army.source === 'api') {
+			return liveMetaArmyPageMeta(army, data.liveMeta);
+		} else {
+			return communityArmyPageMeta(army);
+		}
+	});
 
 	onMount(() => {
 		app.http.post('/api/armies/metrics', { metric: PAGE_VIEW_METRIC, armyId: army.id }).catch(() => {});
 	});
-
-	// TODO: this function is not well implemented, but it's late and works well enough for now...
-	function getMetaDescription() {
-		let description = `${model.name}: A powerful Clash of Clans TH${model.townHall} ${stats.type} attack army. Learn this strategy with a full troop, spell`;
-		if (stats.hasClanCastle) {
-			description += ', clan castle';
-		}
-		if (stats.hasHeroes) {
-			description += ' and hero';
-		}
-		description += ' composition';
-		if (stats.hasGuide) {
-			description += ', along with an in-depth guide';
-		}
-		description += '!';
-		return description;
-	}
 </script>
 
-<PageMeta {title} description={metaDescription} canonical="/armies/{page.params.slug}" {ogTitle} {ogDescription} ogImage={data.ogImage} />
+<PageMeta {title} description={pageMeta.description} ogDescription={pageMeta.ogDescription} canonical="/armies/{page.params.slug}" ogImage={data.ogImage} />
 
 <section class="army">
 	<div class="container">

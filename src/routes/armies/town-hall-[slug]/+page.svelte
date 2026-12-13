@@ -7,7 +7,7 @@
 
 	const { data }: { data: PageData } = $props();
 	const townHall = $derived(+page.params.slug!);
-	const pageMeta = $derived(ARMY_PAGES.community.townHall(townHall));
+	const armyPage = $derived(ARMY_PAGES.community.townHall(townHall));
 </script>
 
 <PageMeta
@@ -19,7 +19,7 @@
 
 <section class="armies">
 	<div class="container">
-		<ArmyList data={data.armies} total={data.total} bannerOptions={pageMeta.bannerOptions} allowSearch allowFilters={{ showTHFilter: false }} />
+		<ArmyList data={data.armies} total={data.total} bannerOptions={armyPage.bannerOptions} allowSearch allowFilters={{ showTHFilter: false }} />
 	</div>
 </section>
 

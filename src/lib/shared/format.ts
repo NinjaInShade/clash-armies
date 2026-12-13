@@ -90,6 +90,13 @@ export function formatCount(count: number, singular: string, plural?: string) {
 }
 
 /**
+ * A count shortened to its rough size, with the word for it, e.g. "1 player" or "12k players".
+ */
+export function formatCompactCount(count: number, singular: string, plural?: string) {
+	return `${formatCompactNumber(count)} ${pluralize(count, singular, plural)}`;
+}
+
+/**
  * A time, in the viewer's time zone, e.g. "24 Oct 2026, 14:05".
  *
  * NOTE: only for pages rendered in the browser, as the server's time zone would differ.

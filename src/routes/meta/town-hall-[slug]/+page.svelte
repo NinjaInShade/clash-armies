@@ -9,7 +9,7 @@
 
 	const { data }: { data: PageData } = $props();
 	const townHall = $derived(+page.params.slug!);
-	const pageMeta = $derived(ARMY_PAGES.meta.townHall(townHall));
+	const armyPage = $derived(ARMY_PAGES.meta.townHall(townHall));
 </script>
 
 <PageMeta
@@ -17,6 +17,8 @@
 	description="Browse Town Hall {townHall} armies winning the most ranked battles right now. Real TH{townHall} armies from real top-player battles, updated every hour."
 	canonical="/meta/town-hall-{townHall}"
 	paginated
+	ogTitle={data.pageMeta?.ogTitle}
+	ogDescription={data.pageMeta?.ogDescription}
 	ogImage={data.ogImage}
 />
 
@@ -25,7 +27,7 @@
 		<ArmyList
 			data={data.armies}
 			total={data.total}
-			bannerOptions={pageMeta.bannerOptions}
+			bannerOptions={armyPage.bannerOptions}
 			allowSearch
 			allowFilters={{ showTHFilter: false, showTagsFilter: false }}
 		>

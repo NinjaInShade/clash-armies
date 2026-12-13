@@ -7,7 +7,7 @@
 	import type { AppState } from '#types';
 
 	const app = getContext<AppState>('app');
-	const pageMeta = ARMY_PAGES.community.browse;
+	const armyPage = ARMY_PAGES.community.browse;
 
 	const sections = $derived.by(() => {
 		const { index, unitsByType, equipment, pets } = app.gameData;
@@ -30,7 +30,7 @@
 
 <section class="browse">
 	<div class="container">
-		<Banner {...pageMeta.bannerOptions} />
+		<Banner {...armyPage.bannerOptions} />
 		<BrowseSections {sections} />
 	</div>
 </section>

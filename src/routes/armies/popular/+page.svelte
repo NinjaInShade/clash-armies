@@ -5,7 +5,7 @@
 	import type { PageData } from './$types';
 
 	const { data }: { data: PageData } = $props();
-	const pageMeta = ARMY_PAGES.community.popular;
+	const armyPage = ARMY_PAGES.community.popular;
 </script>
 
 <PageMeta
@@ -17,7 +17,7 @@
 
 <section class="armies">
 	<div class="container">
-		<ArmyList data={data.armies} total={data.total} bannerOptions={pageMeta.bannerOptions} allowSearch allowFilters />
+		<ArmyList data={data.armies} total={data.total} bannerOptions={armyPage.bannerOptions} allowSearch allowFilters />
 	</div>
 </section>
 
