@@ -29,10 +29,12 @@ COPY --from=build     /app/dist         ./dist
 COPY package.json game-data.json5 ./
 USER node
 EXPOSE 3000
+# The server only starts listening once migrations finish, so the start period has to allow for slow ones.
+# It doesn't delay detecting a healthy start, as that's checked every `start-interval`.
 HEALTHCHECK \
     --interval=30s \
     --timeout=5s \
-    --start-period=30s \
+    --start-period=5m \
     --start-interval=1s \
     --retries=3 \
     CMD wget -q --spider http://127.0.0.1:$PORT/healthcheck || exit 1

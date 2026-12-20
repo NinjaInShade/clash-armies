@@ -1,0 +1,88 @@
+name: deploy
+run-name: Deploy ${{ inputs.version }} to ${{ inputs.environment }}
+on:
+  # Manual trigger from GH UI
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
+      version:
+        description: Version to deploy, without the `v` prefix (e.g. 0.15.0)
+        type: string
+        required: true
+permissions:
+  contents: read
+# One deploy at a time per environment
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  # Separate job so that bad input fails before production's approval is requested
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate environment and version
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo '::error::Invalid version, expected e.g. 0.15.0'
+            exit 1
+          fi
+          if [[ $ENVIRONMENT == production && $VERSION == *-* ]]; then
+            echo '::error::Pre-release versions can only be deployed to staging'
+            exit 1
+          fi
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      # Use the compose file from the version being deployed, so that it always matches the image
+      - name: Get compose file
+        run: |
+          git fetch --depth=1 origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
+          git show "v$VERSION:compose.prod.yaml" > compose.next.yaml
+      - name: Set up SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          # Set sound permissions on SSH directory/files
+          umask 077
+          mkdir -p ~/.ssh
+          echo "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host server
+            HostName $SSH_HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 15
+            ServerAliveInterval 30
+          EOF
+      - name: Deploy
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          BACKUP_SCRIPT: ${{ vars.BACKUP_SCRIPT }}
+        run: |
+          scp compose.next.yaml scripts/deploy.sh "server:${DEPLOY_PATH:?}/"
+          # Expanding the variables here rather than on the server is intended
+          # shellcheck disable=SC2029
+          ssh server "bash '$DEPLOY_PATH/deploy.sh' '$VERSION' '${BACKUP_SCRIPT:?}'"
