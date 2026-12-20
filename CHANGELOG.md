@@ -1,3 +1,10 @@
+## [0.14.4] - 2026-12-20
+
+- Improve transactions in migrations
+- Add image conversion script
+- Add GitHub deploy workflow
+- Update Node version
+
 ## [0.14.3] - 2026-12-13
 
 - Add OpenGraph support (social media link sharing)
