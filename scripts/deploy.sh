@@ -35,6 +35,8 @@ main() {
 	if grep -q 'APP_VERSION' compose.pinned.yaml; then
 		fail 'could not pin the version in the compose file'
 	fi
+	# Not needed anymore, prevent is kicking around and causing confusion
+	rm compose.next.yaml
 	# Compose's errors and warnings can quote values from `.env`, so keep them on the server.
 	# Warnings fail the deploy too, as the compose commands below would print them again.
 	if ! (umask 077 && docker compose -f compose.pinned.yaml config -q 2> config.log) || [[ -s config.log ]]; then
