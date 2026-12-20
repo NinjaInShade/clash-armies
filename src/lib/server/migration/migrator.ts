@@ -40,28 +40,31 @@ export async function migrate(migration: Migration, db: Database) {
 	// Get current step
 	const currentStep = await getCurrentStep();
 
-	// Run migrations (in transaction)
-	await db.transaction().execute(async (tx) => {
-		for (const migration of steps) {
-			if (migration.step <= currentStep) {
-				// Already ran
-				continue;
-			}
-			log.info(`Migrating step ${migration.step}...`);
-			try {
+	// Run migrations, each in its own transaction along with its step update.
+	// NOTE: DDL (e.g. CREATE/ALTER TABLE) implicitly commits in MariaDB, ending the transaction early, so:
+	// - Sharing one transaction between steps would leave every step after the first DDL without one
+	// - Steps containing DDL can't be fully rolled back, so prefer keeping DDL and data changes in separate steps
+	for (const migration of steps) {
+		if (migration.step <= currentStep) {
+			// Already ran
+			continue;
+		}
+		log.info(`Migrating step ${migration.step}...`);
+		try {
+			await db.transaction().execute(async (tx) => {
 				if (typeof migration.query === 'function') {
 					await migration.query(tx);
 				} else {
-					await sql.raw(migration.query).execute(db);
+					await sql.raw(migration.query).execute(tx);
 				}
 				await tx
 					.updateTable('__migration__')
 					.set((eb) => ({ step: eb('step', '+', 1) }))
 					.execute();
-				log.info(`Finished migrating step ${migration.step}`);
-			} catch (err) {
-				throw new Error(`Failed to migrate step "${migration.step}"`, { cause: err });
-			}
+			});
+			log.info(`Finished migrating step ${migration.step}`);
+		} catch (err) {
+			throw new Error(`Failed to migrate step "${migration.step}"`, { cause: err });
 		}
-	});
+	}
 }
